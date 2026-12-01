@@ -26,3 +26,9 @@ Commits locaux automatiques, push manuel. Même principe que le produit : autono
 ## 2026-12-01 · Robot : couche de commandes d'abord, simulation physique en option
 Pourquoi : pas de G1 physique ; la valeur pour l'entreprise est l'interface agents → robot,
 réutilisable sur leur vrai robot. Niveaux : borne web (TTS) → nœud ROS2 → MuJoCo.
+
+## 2026-12-01 · Les champs candidats sont bornés et nettoyés à l'entrée de l'API
+Pourquoi : un CV énorme noie la consigne système de l'agent (et coûte cher), des caractères invisibles
+cachent une injection à l'humain mais pas au LLM. Limites (CV 20 000 car., 30 compétences de 80 car.)
+et suppression zero-width/bidi/contrôle dans les schémas Pydantic. Le texte reste lisible : l'injection
+n'est pas « filtrée », elle est neutralisée côté agent (donnée, jamais instruction).
