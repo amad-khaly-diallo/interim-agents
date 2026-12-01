@@ -1,0 +1,40 @@
+# Interim Agents
+
+Une agence d'intérim pilotée par des agents IA : une application métier, un serveur MCP,
+des agents OpenClaw qui collaborent (orchestrateur, recruteur, planificateur, suivi),
+des automatisations n8n, un tableau de bord de supervision avec validation humaine,
+et un robot d'accueil.
+
+> Données 100 % fictives. Projet de démonstration.
+
+## Architecture
+Voir [docs/architecture.md](docs/architecture.md).
+
+## Prérequis
+- Docker et Docker Compose
+- Node.js 20+
+- Python 3.12+ et [uv](https://docs.astral.sh/uv/) :
+  ```bash
+  pipx install uv
+  ```
+  (ou la méthode d'installation de la documentation officielle d'uv)
+
+## Démarrage (dev)
+```bash
+cp .env.example .env      # puis remplir les valeurs
+docker compose up -d postgres n8n
+```
+La suite (backend, MCP, agents, dashboard) est ajoutée au fil du développement : voir
+[docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Développer avec Claude Code
+Le dossier `.claude/` contient l'environnement de développement agentique :
+
+| Élément | Rôle |
+|---|---|
+| `CLAUDE.md` (racine + un par module) | Règles du projet, conventions, architecture |
+| `.claude/settings.json` | Permissions (autorisé / à confirmer / interdit) et hooks |
+| `.claude/hooks/` | Garde-fous (secrets, commandes dangereuses), formatage auto, état du projet au démarrage |
+| `.claude/agents/` | Sous-agents spécialisés : backend, MCP, agents IA, frontend, robot, sécurité, recherche doc |
+| `.claude/skills/` | Procédures réutilisables : `/orchestrate` (mode autonome), `/add-api-resource`, `/add-mcp-tool`, `/add-agent`, `/n8n-workflow`, `/seed-data`, `/demo-check` |
+| `docs/PROGRESS.md`, `docs/DECISIONS.md` | Mémoire du projet entre les sessions |

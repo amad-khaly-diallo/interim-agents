@@ -1,0 +1,28 @@
+# Décisions d'architecture
+
+Format : date · décision · pourquoi · alternative écartée. 5 lignes max par décision.
+Ces décisions servent aussi de réponses en entretien (« pourquoi avoir fait comme ça ? »).
+
+## 2026-12-01 · Les agents passent par MCP → API, jamais par la base
+Pourquoi : traçabilité de chaque action, moindre privilège par agent, validation humaine possible,
+même API pour le dashboard et les agents. Écarté : accès SQL direct des agents (aucun contrôle).
+
+## 2026-12-01 · n8n seulement pour le déterministe
+Pourquoi : les non-développeurs de l'agence peuvent modifier ces flux ; les agents gardent ce qui
+demande du raisonnement. Écarté : tout dans les agents (coût, imprévisibilité) ou tout dans n8n.
+
+## 2026-12-01 · Dev en local Docker, démo sur un VPS
+Pourquoi : démo accessible par URL et Telegram le jour J, indépendante du portable ; vidéo en secours.
+OpenClaw jamais exposé sur Internet (Telegram en polling sortant), seul le dashboard est public, avec login.
+
+## 2026-12-01 · Temps réel en SSE plutôt qu'en WebSocket
+Pourquoi : flux serveur → navigateur uniquement (journal, validations), plus simple, natif dans FastAPI.
+
+## 2026-12-01 · Développement piloté par un orchestrateur autonome
+La session principale de Claude Code orchestre les sous-agents (skill `/orchestrate`) et décide seule,
+sauf argent, comptes/secrets, changement de stack, action irréversible/publique ou blocage réel.
+Commits locaux automatiques, push manuel. Même principe que le produit : autonomie + validation humaine ciblée.
+
+## 2026-12-01 · Robot : couche de commandes d'abord, simulation physique en option
+Pourquoi : pas de G1 physique ; la valeur pour l'entreprise est l'interface agents → robot,
+réutilisable sur leur vrai robot. Niveaux : borne web (TTS) → nœud ROS2 → MuJoCo.
