@@ -2,13 +2,22 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.auth import CurrentPrincipal
 from app.db import get_db
 from app.models.client import Sector
 from app.models.mission import Mission, MissionStatus
-from app.schemas.mission import MissionCreate, MissionRead, MissionUpdate
+from app.routers.common import PENDING_APPROVAL_RESPONSE, pending_approval_response
+from app.schemas.mission import (
+    MissionCreate,
+    MissionProposalCreate,
+    MissionProposalResult,
+    MissionRead,
+    MissionUpdate,
+)
+from app.services import approvals as approvals_service
 from app.services import missions as service
 
 router = APIRouter(prefix="/missions", tags=["missions"])
@@ -19,6 +28,9 @@ NOT_FOUND = "Mission not found"
 CLIENT_NOT_FOUND = "Client not found"
 INVALID_DATES = "end_date must be on or after start_date"
 HAS_APPLICATIONS = "Mission has applications: delete them first"
+NOT_OPEN = "Candidates can only be proposed for an open mission"
+PROPOSAL_PENDING = "A proposal for this mission is already waiting for approval"
+PROPOSAL_CONFLICT = "Applications changed meanwhile: retry"
 
 
 def _get_or_404(db: Session, mission_id: int) -> Mission:
@@ -76,3 +88,36 @@ def delete_mission(mission_id: int, db: DbSession) -> Response:
     except service.MissionHasApplicationsError:
         raise HTTPException(status.HTTP_409_CONFLICT, HAS_APPLICATIONS) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{mission_id}/proposals",
+    response_model=MissionProposalResult,
+    responses=PENDING_APPROVAL_RESPONSE,
+)
+def propose_candidates(
+    mission_id: int,
+    payload: MissionProposalCreate,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    request: Request,
+):
+    """Propose candidates to the mission's client (shortlists their applications).
+
+    Human: executed now (200). Agent: 202 + pending approval, executed once a human approves.
+    """
+    try:
+        if approvals_service.requires_approval(principal):
+            approval = approvals_service.request_proposal(db, principal, mission_id, payload)
+            return pending_approval_response(request, approval)
+        return approvals_service.propose_now(db, principal, mission_id, payload)
+    except service.MissionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except approvals_service.MissionNotOpenError:
+        raise HTTPException(status.HTTP_409_CONFLICT, NOT_OPEN) from None
+    except approvals_service.ProposalCandidatesNotFoundError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    except approvals_service.DuplicatePendingApprovalError:
+        raise HTTPException(status.HTTP_409_CONFLICT, PROPOSAL_PENDING) from None
+    except approvals_service.ProposalConflictError:
+        raise HTTPException(status.HTTP_409_CONFLICT, PROPOSAL_CONFLICT) from None

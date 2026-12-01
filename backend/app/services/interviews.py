@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app import events
 from app.models.application import Application, ApplicationStatus
-from app.models.interview import Interview, InterviewStatus
+from app.models.interview import BookedVia, Interview, InterviewStatus
 from app.models.slot import Slot
 from app.schemas.interview import InterviewCreate, InterviewUpdate
 from app.services import applications as applications_service
@@ -155,8 +155,18 @@ def get(db: Session, interview_id: int) -> Interview:
     return interview
 
 
-def create(db: Session, data: InterviewCreate) -> Interview:
-    application: Application | None = _lock(db, Application, data.application_id)
+def _get_row(db: Session, model: type[Application] | type[Slot], row_id: int, lock: bool) -> Any:
+    return _lock(db, model, row_id) if lock else db.get(model, row_id)
+
+
+def check_bookable(db: Session, data: InterviewCreate, *, lock: bool = False) -> tuple[Any, Any]:
+    """Validate a booking request; return (application, slot) or raise the business error.
+
+    `lock=True` (actual booking) takes the row locks, application first. `lock=False` is the
+    pre-check done before creating an approval: the booking itself re-checks everything.
+    The transaction is rolled back before raising (releases the locks).
+    """
+    application: Application | None = _get_row(db, Application, data.application_id, lock)
     if application is None:
         db.rollback()
         raise InterviewReferenceNotFoundError("Application")
@@ -172,19 +182,25 @@ def create(db: Session, data: InterviewCreate) -> Interview:
     if already_scheduled is not None:
         db.rollback()
         raise ApplicationAlreadyScheduledError
-    slot: Slot | None = _lock(db, Slot, data.slot_id)
+    slot: Slot | None = _get_row(db, Slot, data.slot_id, lock)
     if slot is None:
         db.rollback()
         raise InterviewReferenceNotFoundError("Slot")
     if slot.is_booked:
-        db.rollback()  # release the row locks
+        db.rollback()
         raise SlotAlreadyBookedError
+    return application, slot
+
+
+def create(db: Session, data: InterviewCreate, *, booked_via: BookedVia) -> Interview:
+    """`booked_via` comes from the principal: `human`, or `agent` (approved agent request)."""
+    application, slot = check_bookable(db, data, lock=True)
 
     interview = Interview(
         application_id=application.id,
         slot_id=slot.id,
         status=InterviewStatus.SCHEDULED.value,
-        booked_via=data.booked_via.value,
+        booked_via=booked_via.value,
     )
     slot.is_booked = True
     application.status = ApplicationStatus.INTERVIEW.value

@@ -3,7 +3,9 @@
 Status workflow (PATCH): see `ALLOWED_TRANSITIONS`.
 - `interview` is only set by the interviews service (booking) and only left by cancelling
   the interview;
-- `accepted` will require a human approval (approvals, next iteration): refused here.
+- `accepted` is only reachable from `interview`, and only by a human: an agent asking for it
+  gets a pending approval instead (`app.services.approvals`), executed through `update` once
+  a human approves it. `accepted` is final.
 
 Events carry ids, status and score only: never the score explanation (it may quote the CV).
 """
@@ -27,12 +29,13 @@ ALLOWED_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {
     S.PENDING: frozenset({S.SHORTLISTED, S.REJECTED}),
     S.SHORTLISTED: frozenset({S.REJECTED, S.PENDING}),
     S.REJECTED: frozenset({S.PENDING}),
-    S.INTERVIEW: frozenset(),
+    S.INTERVIEW: frozenset({S.ACCEPTED}),
     S.ACCEPTED: frozenset(),
 }
 
 MSG_INTERVIEW_TARGET = "Status 'interview' is set by booking an interview (POST /interviews)"
-MSG_ACCEPTED_TARGET = "Status 'accepted' requires human approval"
+MSG_ACCEPTED_TARGET = "Status 'accepted' requires an application in interview"
+MSG_ACCEPTED_FINAL = "Application is accepted: its status can no longer change"
 MSG_LEAVE_INTERVIEW = "Application is in interview: cancel the interview to change its status"
 
 
@@ -83,7 +86,11 @@ def check_transition(current: ApplicationStatus, target: ApplicationStatus) -> N
     if target == S.INTERVIEW:
         raise InvalidStatusTransitionError(MSG_INTERVIEW_TARGET)
     if target == S.ACCEPTED:
-        raise InvalidStatusTransitionError(MSG_ACCEPTED_TARGET)
+        if current != S.INTERVIEW:
+            raise InvalidStatusTransitionError(MSG_ACCEPTED_TARGET)
+        return
+    if current == S.ACCEPTED:
+        raise InvalidStatusTransitionError(MSG_ACCEPTED_FINAL)
     if current == S.INTERVIEW:
         raise InvalidStatusTransitionError(MSG_LEAVE_INTERVIEW)
     if target not in ALLOWED_TRANSITIONS[current]:
@@ -126,7 +133,8 @@ def get(db: Session, application_id: int, *, for_update: bool = False) -> Applic
     return application
 
 
-def create(db: Session, data: ApplicationCreate) -> Application:
+def create(db: Session, data: ApplicationCreate, *, created_by: str) -> Application:
+    """`created_by` comes from the authenticated principal (`human` or `agent:<name>`)."""
     if db.get(Candidate, data.candidate_id) is None:
         raise ApplicationReferenceNotFoundError("Candidate")
     if db.get(Mission, data.mission_id) is None:
@@ -139,7 +147,7 @@ def create(db: Session, data: ApplicationCreate) -> Application:
     )
     if duplicate is not None:
         raise ApplicationAlreadyExistsError
-    application = Application(**data.model_dump(), status=S.PENDING.value)
+    application = Application(**data.model_dump(), status=S.PENDING.value, created_by=created_by)
     db.add(application)
     try:
         db.commit()

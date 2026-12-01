@@ -2,13 +2,16 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.auth import CurrentPrincipal
 from app.db import get_db
 from app.models.application import Application, ApplicationStatus
+from app.routers.common import PENDING_APPROVAL_RESPONSE, pending_approval_response
 from app.schemas.application import ApplicationCreate, ApplicationRead, ApplicationUpdate
 from app.services import applications as service
+from app.services import approvals as approvals_service
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -17,6 +20,9 @@ DbSession = Annotated[Session, Depends(get_db)]
 NOT_FOUND = "Application not found"
 ALREADY_EXISTS = "Candidate already applied to this mission"
 HAS_INTERVIEWS = "Application has interviews: delete them first"
+AGENT_STATUS_FORBIDDEN = "Agents may only set status shortlisted or rejected"
+ACCEPT_ALONE = "Requesting 'accepted' must be the only change of the request"
+ACCEPT_PENDING = "Accepting this application is already waiting for approval"
 
 
 def _get_or_404(db: Session, application_id: int) -> Application:
@@ -54,20 +60,42 @@ def get_application(application_id: int, db: DbSession):
 
 
 @router.post("", response_model=ApplicationRead, status_code=status.HTTP_201_CREATED)
-def create_application(payload: ApplicationCreate, db: DbSession):
+def create_application(payload: ApplicationCreate, db: DbSession, principal: CurrentPrincipal):
+    """`created_by` is derived from the caller (`human` or `agent:<name>`)."""
     try:
-        return service.create(db, payload)
+        return service.create(db, payload, created_by=principal.actor)
     except service.ApplicationReferenceNotFoundError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     except service.ApplicationAlreadyExistsError:
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_EXISTS) from None
 
 
-@router.patch("/{application_id}", response_model=ApplicationRead)
-def update_application(application_id: int, payload: ApplicationUpdate, db: DbSession):
-    """Status changes follow a transition table (409 otherwise); a score needs an explanation."""
+@router.patch(
+    "/{application_id}", response_model=ApplicationRead, responses=PENDING_APPROVAL_RESPONSE
+)
+def update_application(
+    application_id: int,
+    payload: ApplicationUpdate,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    request: Request,
+):
+    """Status changes follow a transition table (409 otherwise); a score needs an explanation.
+
+    `accepted` (from `interview` only): applied for a human; for an agent, 202 + pending
+    approval. Agents may otherwise only set `shortlisted` or `rejected` (403).
+    """
     try:
+        approval = approvals_service.gate_application_update(db, principal, application_id, payload)
+        if approval is not None:
+            return pending_approval_response(request, approval)
         return service.update(db, application_id, payload)
+    except approvals_service.AgentStatusNotAllowedError:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, AGENT_STATUS_FORBIDDEN) from None
+    except approvals_service.AcceptRequestNotAloneError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ACCEPT_ALONE) from None
+    except approvals_service.DuplicatePendingApprovalError:
+        raise HTTPException(status.HTTP_409_CONFLICT, ACCEPT_PENDING) from None
     except service.ApplicationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
     except service.InvalidScoreError as exc:

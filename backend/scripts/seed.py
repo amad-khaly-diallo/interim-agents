@@ -6,7 +6,8 @@ Usage (from `backend/`): `uv run python scripts/seed.py`
   is local (localhost, 127.0.0.1 or the compose service `postgres`).
 - Idempotent: TRUNCATE ... RESTART IDENTITY of every business table (ids restart at 1), then
   inserts a reproducible set (fixed seeds): candidates, clients, missions, applications,
-  interview slots and a few booked interviews.
+  interview slots and a few booked interviews, two pending approvals (created through the real
+  approvals service, so their summaries are server-generated) and a short agent journal.
 - Names come from Faker `fr_FR`; emails use `example.com`, phones `06 39 98 xx xx` (fiction range),
   employers and schools are invented. No age, nationality or gender attribute is stored.
 
@@ -24,6 +25,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from faker import Faker
@@ -33,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pydantic import ValidationError  # noqa: E402
 from sqlalchemy import func, select, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
 
 try:
     from app.config import settings
@@ -42,10 +45,14 @@ except ValidationError as exc:  # e.g. production settings refused by app.config
     print(f"Refus du seed : configuration invalide ({reasons}).", file=sys.stderr)
     raise SystemExit(1) from None
 
+from app.auth import Principal  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import (  # noqa: E402
+    AgentAction,
+    AgentActionStatus,
     Application,
     ApplicationStatus,
+    Approval,
     BookedVia,
     Candidate,
     CandidateStatus,
@@ -57,6 +64,9 @@ from app.models import (  # noqa: E402
     Sector,
     Slot,
 )
+from app.schemas.candidate_message import CandidateMessageCreate  # noqa: E402
+from app.schemas.interview import InterviewCreate  # noqa: E402
+from app.services import approvals as approvals_service  # noqa: E402
 
 SEED = 42
 ALLOWED_ENVS = frozenset({"development", "test", "demo"})
@@ -450,7 +460,17 @@ def check_environment() -> str | None:
 # Every establishment name below is invented (any resemblance to a real entity is unintended).
 
 # Tables emptied by the seed, children first (TRUNCATE ... CASCADE would cope anyway).
-SEEDED_TABLES = ("interviews", "applications", "slots", "missions", "clients", "candidates")
+SEEDED_TABLES = (
+    "agent_actions",
+    "approvals",
+    "candidate_messages",
+    "interviews",
+    "applications",
+    "slots",
+    "missions",
+    "clients",
+    "candidates",
+)
 
 PARIS = ZoneInfo("Europe/Paris")
 SLOT_MINUTES = 30
@@ -650,6 +670,122 @@ def check_invariants(applications: list[Application], interviews: list[Interview
         raise RuntimeError("several interviews on the same slot")
 
 
+def build_pending_approvals(
+    db: Session, applications: list[Application], slots: list[Slot], interviews: list[Interview]
+) -> list[Approval]:
+    """Two pending approvals made through the real service (same checks as the API)."""
+    scheduler = Principal(kind="agent", name="scheduler")
+    followup = Principal(kind="agent", name="followup")
+    bookable = next(a for a in applications if a.status == ApplicationStatus.SHORTLISTED.value)
+    free_slot = next(slot for slot in slots[3:] if not slot.is_booked)
+    booking = approvals_service.request_book_interview(
+        db, scheduler, InterviewCreate(application_id=bookable.id, slot_id=free_slot.id)
+    )
+    interviewed = next(a for a in applications if a.id == interviews[0].application_id)
+    candidate = db.get(Candidate, interviewed.candidate_id)
+    assert candidate is not None
+    text = (
+        f"Bonjour {candidate.first_name}, nous vous confirmons votre entretien avec l'agence. "
+        "Merci de vous présenter dix minutes en avance avec une pièce d'identité. "
+        "Répondez à ce message en cas d'empêchement."
+    )
+    message = approvals_service.request_candidate_message(
+        db, followup, candidate.id, CandidateMessageCreate(text=text)
+    )
+    return [booking, message]
+
+
+def build_agent_actions(
+    applications: list[Application], approvals: list[Approval]
+) -> list[AgentAction]:
+    """A short, plausible journal (no real token, nothing secret: just what the API logs)."""
+    booking, message = approvals
+    scored = next(a for a in applications if a.score is not None)
+
+    def action(agent: str, tool: str, method: str, path: str, **extra: Any) -> AgentAction:
+        values: dict[str, Any] = {
+            "input_json": {"query": {}, "body": None},
+            "output_json": None,
+            "status_code": 200,
+            "status": AgentActionStatus.OK.value,
+            "duration_ms": random.randint(8, 60),
+            "tokens": None,
+            "approval_id": None,
+        }
+        values.update(extra)
+        return AgentAction(agent=agent, tool=tool, method=method, path=path, **values)
+
+    return [
+        action(
+            "orchestrator",
+            "list_open_missions",
+            "GET",
+            "/missions",
+            input_json={"query": {"status": "open"}, "body": None},
+            tokens=1840,
+        ),
+        action(
+            "recruiter",
+            "search_candidates",
+            "GET",
+            "/candidates",
+            input_json={"query": {"skill": "cariste", "city": "Roissy-en-France"}, "body": None},
+            tokens=3120,
+        ),
+        action(
+            "recruiter",
+            "score_application",
+            "PATCH",
+            f"/applications/{scored.id}",
+            input_json={"query": {}, "body": {"score": scored.score, "status": "shortlisted"}},
+            output_json={"id": scored.id, "score": scored.score, "status": scored.status},
+            tokens=2675,
+        ),
+        action(
+            "scheduler",
+            "list_free_slots",
+            "GET",
+            "/slots",
+            tokens=950,
+            input_json={"query": {"free_only": "true"}, "body": None},
+        ),
+        action(
+            "scheduler",
+            "book_interview",
+            "POST",
+            "/interviews",
+            input_json={"query": {}, "body": booking.payload_json},
+            output_json={"approval_id": booking.id, "status": "pending"},
+            status_code=202,
+            status=AgentActionStatus.PENDING_APPROVAL.value,
+            approval_id=booking.id,
+            tokens=1210,
+        ),
+        action(
+            "followup",
+            "send_candidate_message",
+            "POST",
+            f"/candidates/{message.payload_json['candidate_id']}/messages",
+            input_json={"query": {}, "body": {"text": message.payload_json["text"]}},
+            output_json={"approval_id": message.id, "status": "pending"},
+            status_code=202,
+            status=AgentActionStatus.PENDING_APPROVAL.value,
+            approval_id=message.id,
+            tokens=880,
+        ),
+        # Least privilege in action: the follow-up agent may not delete anything.
+        action(
+            "followup",
+            "DELETE /applications/{application_id}",
+            "DELETE",
+            f"/applications/{scored.id}",
+            output_json={"detail": "This action is not allowed for this caller"},
+            status_code=403,
+            status=AgentActionStatus.ERROR.value,
+        ),
+    ]
+
+
 def main() -> int:
     error = check_environment()
     if error:
@@ -687,6 +823,11 @@ def main() -> int:
         db.add_all(interviews)
         db.commit()
 
+        approvals = build_pending_approvals(db, applications, slots, interviews)
+        agent_actions = build_agent_actions(applications, approvals)
+        db.add_all(agent_actions)
+        db.commit()
+
     by_status: dict[str, int] = {}
     for c in candidates:
         by_status[c.status] = by_status.get(c.status, 0) + 1
@@ -722,6 +863,11 @@ def main() -> int:
         f"({free} libres)"
     )
     print(f"Entretiens : {len(interviews)} ({breakdown([i.booked_via for i in interviews])})")
+    print(
+        f"Validations en attente : {len(approvals)} "
+        f"({breakdown([a.action_type for a in approvals])})"
+    )
+    print(f"Journal des agents : {len(agent_actions)} actions")
     return 0
 
 

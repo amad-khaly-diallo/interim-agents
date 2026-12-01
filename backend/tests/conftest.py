@@ -1,6 +1,17 @@
-"""Test fixtures: isolated `<db>_test` database, one rolled-back transaction per test."""
+"""Test fixtures: isolated `<db>_test` database, one rolled-back transaction per test.
 
-from collections.abc import Iterator
+Credentials: the settings are patched with random agent tokens, admin password and JWT secret
+generated for this test session (never the values of the developer's `.env`).
+
+Clients:
+- `anon_client`: no credentials;
+- `human_client`: dashboard human (JWT obtained through `POST /auth/login`);
+- `agent_client("recruiter")`: factory, client authenticated with that agent's service token.
+"""
+
+import secrets
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +20,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app import events
-from app.config import settings
+from app.config import AGENT_NAMES, settings
 from app.db import get_db
 from app.main import app
 from app.models import Base
@@ -17,6 +28,26 @@ from app.models import Base
 APP_URL = make_url(settings.database_url)
 TEST_DB_NAME = f"{APP_URL.database}_test"
 TEST_URL = APP_URL.set(database=TEST_DB_NAME)
+
+ADMIN_EMAIL = "admin.test@example.com"
+ADMIN_PASSWORD = secrets.token_urlsafe(24)
+AGENT_TOKENS = {name: secrets.token_urlsafe(32) for name in AGENT_NAMES}
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _test_credentials() -> Iterator[None]:
+    patcher = pytest.MonkeyPatch()
+    patcher.setattr(settings, "dashboard_admin_email", ADMIN_EMAIL)
+    patcher.setattr(settings, "dashboard_admin_password", ADMIN_PASSWORD)
+    patcher.setattr(settings, "jwt_secret", secrets.token_urlsafe(48))
+    for name, token in AGENT_TOKENS.items():
+        patcher.setattr(settings, f"agent_token_{name}", token)
+    yield
+    patcher.undo()
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _ensure_test_database() -> None:
@@ -68,12 +99,45 @@ def db_session(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture()
-def client(db_session: Session) -> Iterator[TestClient]:
+def _app(db_session: Session) -> Iterator[None]:
+    """Routes and the audit middleware share the test session (rolled back after the test)."""
+
     def _override_get_db() -> Iterator[Session]:
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
     events.clear_history()
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def anon_client(_app: None) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
-    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def human_token(anon_client: TestClient) -> str:
+    response = anon_client.post(
+        "/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["access_token"]
+
+
+@pytest.fixture()
+def human_client(_app: None, human_token: str) -> Iterator[TestClient]:
+    with TestClient(app, headers=bearer(human_token)) as test_client:
+        yield test_client
+
+
+@pytest.fixture()
+def agent_client(_app: None) -> Iterator[Callable[[str], TestClient]]:
+    """`agent_client("scheduler")` -> TestClient sending that agent's service token."""
+    with ExitStack() as stack:
+
+        def _make(name: str) -> TestClient:
+            return stack.enter_context(TestClient(app, headers=bearer(AGENT_TOKENS[name])))
+
+        yield _make

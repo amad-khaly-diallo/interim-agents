@@ -13,8 +13,8 @@ def event_types() -> list[str]:
     return [e.type for e in events.recent()]
 
 
-def test_create_client(client: TestClient) -> None:
-    body = make_client(client)
+def test_create_client(human_client: TestClient) -> None:
+    body = make_client(human_client)
     assert body["id"] > 0
     assert body["sector"] == "airport"
     assert body["created_at"] and body["updated_at"]
@@ -22,8 +22,8 @@ def test_create_client(client: TestClient) -> None:
     assert events.recent()[-1].data == {"id": body["id"], "name": body["name"], "sector": "airport"}
 
 
-def test_create_minimal_client(client: TestClient) -> None:
-    response = client.post(
+def test_create_minimal_client(human_client: TestClient) -> None:
+    response = human_client.post(
         "/clients", json={"name": "Logistique Imaginaire", "sector": "logistics"}
     )
     assert response.status_code == 201
@@ -42,44 +42,44 @@ def test_create_minimal_client(client: TestClient) -> None:
         {"name": "\u200b\u200b"},
     ],
 )
-def test_create_invalid_returns_422(client: TestClient, overrides: dict[str, Any]) -> None:
-    assert client.post("/clients", json=client_payload(**overrides)).status_code == 422
+def test_create_invalid_returns_422(human_client: TestClient, overrides: dict[str, Any]) -> None:
+    assert human_client.post("/clients", json=client_payload(**overrides)).status_code == 422
 
 
-def test_text_fields_are_sanitized(client: TestClient) -> None:
-    body = make_client(client, name="Clinique\u200b des\u202e Tilleuls\x00")
+def test_text_fields_are_sanitized(human_client: TestClient) -> None:
+    body = make_client(human_client, name="Clinique\u200b des\u202e Tilleuls\x00")
     assert body["name"] == "Clinique des Tilleuls"
 
 
-def test_get_client_and_404(client: TestClient) -> None:
-    created = make_client(client)
-    assert client.get(f"/clients/{created['id']}").json() == created
-    response = client.get("/clients/999999")
+def test_get_client_and_404(human_client: TestClient) -> None:
+    created = make_client(human_client)
+    assert human_client.get(f"/clients/{created['id']}").json() == created
+    response = human_client.get("/clients/999999")
     assert response.status_code == 404
     assert response.json() == {"detail": "Client not found"}
 
 
-def test_list_pagination_and_sector_filter(client: TestClient) -> None:
-    airport = make_client(client, sector="airport")
-    logistics = make_client(client, name="Entrepôts Fictifs", sector="logistics")
-    health = make_client(client, name="EHPAD Imaginaire", sector="healthcare")
+def test_list_pagination_and_sector_filter(human_client: TestClient) -> None:
+    airport = make_client(human_client, sector="airport")
+    logistics = make_client(human_client, name="Entrepôts Fictifs", sector="logistics")
+    health = make_client(human_client, name="EHPAD Imaginaire", sector="healthcare")
 
-    assert [c["id"] for c in client.get("/clients").json()] == [
+    assert [c["id"] for c in human_client.get("/clients").json()] == [
         airport["id"],
         logistics["id"],
         health["id"],
     ]
-    page = client.get("/clients", params={"limit": 1, "offset": 1}).json()
+    page = human_client.get("/clients", params={"limit": 1, "offset": 1}).json()
     assert [c["id"] for c in page] == [logistics["id"]]
-    filtered = client.get("/clients", params={"sector": "healthcare"}).json()
+    filtered = human_client.get("/clients", params={"sector": "healthcare"}).json()
     assert [c["id"] for c in filtered] == [health["id"]]
-    assert client.get("/clients", params={"sector": "retail"}).status_code == 422
-    assert client.get("/clients", params={"limit": 201}).status_code == 422
+    assert human_client.get("/clients", params={"sector": "retail"}).status_code == 422
+    assert human_client.get("/clients", params={"limit": 201}).status_code == 422
 
 
-def test_update_client(client: TestClient) -> None:
-    created = make_client(client)
-    response = client.patch(
+def test_update_client(human_client: TestClient) -> None:
+    created = make_client(human_client)
+    response = human_client.patch(
         f"/clients/{created['id']}", json={"contact_name": None, "sector": "logistics"}
     )
     assert response.status_code == 200
@@ -91,27 +91,27 @@ def test_update_client(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("payload", [{"name": None}, {"sector": None}, {"sector": "retail"}])
-def test_update_invalid_returns_422(client: TestClient, payload: dict[str, Any]) -> None:
-    created = make_client(client)
-    assert client.patch(f"/clients/{created['id']}", json=payload).status_code == 422
+def test_update_invalid_returns_422(human_client: TestClient, payload: dict[str, Any]) -> None:
+    created = make_client(human_client)
+    assert human_client.patch(f"/clients/{created['id']}", json=payload).status_code == 422
 
 
-def test_update_unknown_returns_404(client: TestClient) -> None:
-    assert client.patch("/clients/999999", json={"name": "X"}).status_code == 404
+def test_update_unknown_returns_404(human_client: TestClient) -> None:
+    assert human_client.patch("/clients/999999", json={"name": "X"}).status_code == 404
 
 
-def test_delete_client(client: TestClient) -> None:
-    created = make_client(client)
-    assert client.delete(f"/clients/{created['id']}").status_code == 204
-    assert client.get(f"/clients/{created['id']}").status_code == 404
+def test_delete_client(human_client: TestClient) -> None:
+    created = make_client(human_client)
+    assert human_client.delete(f"/clients/{created['id']}").status_code == 204
+    assert human_client.get(f"/clients/{created['id']}").status_code == 404
     assert events.recent()[-1].type == "clients.deleted"
-    assert client.delete(f"/clients/{created['id']}").status_code == 404
+    assert human_client.delete(f"/clients/{created['id']}").status_code == 404
 
 
-def test_delete_client_with_missions_returns_409(client: TestClient) -> None:
-    created = make_client(client)
-    make_mission(client, client_id=created["id"])
-    response = client.delete(f"/clients/{created['id']}")
+def test_delete_client_with_missions_returns_409(human_client: TestClient) -> None:
+    created = make_client(human_client)
+    make_mission(human_client, client_id=created["id"])
+    response = human_client.delete(f"/clients/{created['id']}")
     assert response.status_code == 409
     assert "detail" in response.json()
-    assert client.get(f"/clients/{created['id']}").status_code == 200
+    assert human_client.get(f"/clients/{created['id']}").status_code == 200

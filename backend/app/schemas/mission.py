@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from app.models.client import Sector
 from app.models.mission import MissionStatus
@@ -78,3 +78,33 @@ class MissionRead(BaseModel):
     status: MissionStatus
     created_at: datetime
     updated_at: datetime
+
+
+PROPOSAL_MAX_CANDIDATES = 10
+
+
+def _dedupe_ids(ids: list[int]) -> list[int]:
+    return list(dict.fromkeys(ids))
+
+
+class MissionProposalCreate(BaseModel):
+    """`POST /missions/{id}/proposals`: candidates to propose to the mission's client."""
+
+    candidate_ids: Annotated[
+        list[Annotated[int, Field(ge=1)]],
+        Field(min_length=1, max_length=PROPOSAL_MAX_CANDIDATES),
+        AfterValidator(_dedupe_ids),
+    ]
+
+
+class ProposalOutcome(BaseModel):
+    candidate_id: int
+    # created | shortlisted | unchanged | candidate_not_found
+    outcome: str
+    application_id: int | None = None
+    status: str | None = None
+
+
+class MissionProposalResult(BaseModel):
+    mission_id: int
+    applications: list[ProposalOutcome]

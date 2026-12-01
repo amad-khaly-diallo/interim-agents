@@ -39,5 +39,5 @@ class Application(TimestampMixin, Base):
         server_default=ApplicationStatus.PENDING.value,
         index=True,
     )
-    # "human" or "agent:<name>"; will come from the authenticated identity once auth exists.
+    # "human" or "agent:<name>", derived from the authenticated principal (never client input).
     created_by: Mapped[str] = mapped_column(String(50), default="human", server_default="human")

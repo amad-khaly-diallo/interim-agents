@@ -55,19 +55,21 @@ def test_tag_list_is_deduplicated_in_order() -> None:
     assert adapter.validate_python(["b", "a", "b ", "a\u200b", "c"]) == ["b", "a", "c"]
 
 
-def test_blank_name_rejected_through_api(client: TestClient) -> None:
-    assert client.post("/clients", json={"name": "   ", "sector": "airport"}).status_code == 422
-    response = client.post(
+def test_blank_name_rejected_through_api(human_client: TestClient) -> None:
+    assert (
+        human_client.post("/clients", json={"name": "   ", "sector": "airport"}).status_code == 422
+    )
+    response = human_client.post(
         "/candidates",
         json={"first_name": "  ", "last_name": "Testeur", "email": "blank@example.com"},
     )
     assert response.status_code == 422
 
 
-def test_api_applies_cleaning(client: TestClient) -> None:
-    body = make_client(client, name="  Escale\U000e0041 Fictive\u00ad  ")
+def test_api_applies_cleaning(human_client: TestClient) -> None:
+    body = make_client(human_client, name="  Escale\U000e0041 Fictive\u00ad  ")
     assert body["name"] == "Escale Fictive"
-    mission = make_mission(client, required_skills=["cariste", "cariste\ufe0f", " CACES "])
+    mission = make_mission(human_client, required_skills=["cariste", "cariste\ufe0f", " CACES "])
     assert mission["required_skills"] == ["cariste", "CACES"]
 
 

@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -10,6 +11,14 @@ from pydantic import ValidationError
 from app.config import Settings
 
 SAFE_URL = "postgresql+psycopg://interim:s3cret-test-only@db.internal:5432/interim"
+# Test-only values, generated shape (never real secrets).
+SAFE_SECRET = "t" * 40
+SAFE_PROD: dict[str, Any] = {
+    "app_env": "production",
+    "database_url": SAFE_URL,
+    "jwt_secret": SAFE_SECRET,
+    "_env_file": None,
+}
 
 
 def test_dev_defaults_are_accepted() -> None:
@@ -28,8 +37,51 @@ def test_production_rejects_wildcard_cors() -> None:
 
 
 def test_production_with_safe_values_is_accepted() -> None:
-    settings = Settings(app_env="production", database_url=SAFE_URL, _env_file=None)
-    assert settings.app_env == "production"
+    settings = Settings(
+        **SAFE_PROD,
+        dashboard_admin_password="p" * 16,
+        agent_token_orchestrator="o" * 32,
+        agent_token_recruiter="r" * 32,
+        agent_token_scheduler="",  # empty = agent disabled, allowed
+    )
+    assert settings.is_production
+    assert set(settings.agent_tokens()) == {"orchestrator", "recruiter"}
+
+
+@pytest.mark.parametrize(
+    "secret", ["", "change-me", "change-me-long-random-string-xxxxxxxx", "s" * 31]
+)
+def test_production_rejects_weak_jwt_secret(secret: str) -> None:
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        Settings(**{**SAFE_PROD, "jwt_secret": secret})
+
+
+@pytest.mark.parametrize("token", ["change-me", "x" * 31, "change-me" + "x" * 40])
+def test_production_rejects_weak_agent_token(token: str) -> None:
+    with pytest.raises(ValidationError, match="AGENT_TOKEN_RECRUITER"):
+        Settings(**SAFE_PROD, agent_token_recruiter=token)
+
+
+def test_production_rejects_shared_agent_tokens() -> None:
+    with pytest.raises(ValidationError, match="different"):
+        Settings(**SAFE_PROD, agent_token_recruiter="a" * 40, agent_token_followup="a" * 40)
+
+
+@pytest.mark.parametrize("password", ["change-me", "short"])
+def test_production_rejects_weak_admin_password(password: str) -> None:
+    with pytest.raises(ValidationError, match="DASHBOARD_ADMIN_PASSWORD"):
+        Settings(**SAFE_PROD, dashboard_admin_password=password)
+
+
+def test_placeholder_agent_tokens_are_disabled_in_development() -> None:
+    settings = Settings(
+        app_env="development",
+        agent_token_orchestrator="change-me",
+        agent_token_recruiter="",
+        agent_token_scheduler="dev-token",
+        _env_file=None,
+    )
+    assert settings.agent_tokens() == {"scheduler": "dev-token"}
 
 
 @pytest.fixture(scope="module")

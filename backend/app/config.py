@@ -11,6 +11,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://interim:change-me@localhost:5432/interim"
 
+PLACEHOLDER = "change-me"
+MIN_SECRET_LENGTH = 32
+MIN_ADMIN_PASSWORD_LENGTH = 12
+AGENT_NAMES = ("orchestrator", "recruiter", "scheduler", "followup")
+
+
+def is_unset(secret: str) -> bool:
+    """An empty secret or one still containing the `change-me` placeholder is disabled."""
+    return not secret or PLACEHOLDER in secret
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -24,14 +34,60 @@ class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    # Dashboard login (single human admin). Empty or placeholder password -> login disabled.
+    dashboard_admin_email: str = ""
+    dashboard_admin_password: str = ""
+    # HS256 signing key of the dashboard JWTs. Empty or placeholder -> login disabled.
+    jwt_secret: str = ""
+    jwt_ttl_minutes: int = 8 * 60
+
+    # One service token per agent (Bearer). Empty or placeholder -> that agent is disabled.
+    agent_token_orchestrator: str = ""
+    agent_token_recruiter: str = ""
+    agent_token_scheduler: str = ""
+    agent_token_followup: str = ""
+
+    def agent_tokens(self) -> dict[str, str]:
+        """Enabled agents only: {agent name: token}."""
+        tokens = {name: getattr(self, f"agent_token_{name}") for name in AGENT_NAMES}
+        return {name: token for name, token in tokens.items() if not is_unset(token)}
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
+
     @model_validator(mode="after")
     def _check_production_safety(self) -> "Settings":
-        if self.app_env.lower() != "production":
+        if not self.is_production:
             return self
-        if "change-me" in self.database_url:
+        if PLACEHOLDER in self.database_url:
             raise ValueError("DATABASE_URL still uses the 'change-me' placeholder in production")
         if "*" in self.cors_origins:
             raise ValueError("CORS_ORIGINS must not contain '*' in production")
+        if is_unset(self.jwt_secret) or len(self.jwt_secret) < MIN_SECRET_LENGTH:
+            raise ValueError(
+                f"JWT_SECRET must be set (not 'change-me') and at least {MIN_SECRET_LENGTH} "
+                "characters long in production"
+            )
+        if self.dashboard_admin_password and (
+            PLACEHOLDER in self.dashboard_admin_password
+            or len(self.dashboard_admin_password) < MIN_ADMIN_PASSWORD_LENGTH
+        ):
+            raise ValueError(
+                "DASHBOARD_ADMIN_PASSWORD must not be 'change-me' and must be at least "
+                f"{MIN_ADMIN_PASSWORD_LENGTH} characters long in production"
+            )
+        for name in AGENT_NAMES:
+            token = getattr(self, f"agent_token_{name}")
+            # Empty = agent disabled (allowed). Anything else must be a real, long secret.
+            if token and (PLACEHOLDER in token or len(token) < MIN_SECRET_LENGTH):
+                raise ValueError(
+                    f"AGENT_TOKEN_{name.upper()} must be empty (agent disabled) or a random "
+                    f"secret of at least {MIN_SECRET_LENGTH} characters in production"
+                )
+        tokens = list(self.agent_tokens().values())
+        if len(set(tokens)) != len(tokens):
+            raise ValueError("Each AGENT_TOKEN_* must be different in production")
         return self
 
 
