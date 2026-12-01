@@ -16,6 +16,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 NOT_FOUND = "Candidate not found"
 EMAIL_TAKEN = "Email already used by another candidate"
+HAS_APPLICATIONS = "Candidate has applications: delete them first"
 
 
 def _get_or_404(db: Session, candidate_id: int) -> Candidate:
@@ -66,4 +67,6 @@ def delete_candidate(candidate_id: int, db: DbSession) -> Response:
         service.delete(db, candidate_id)
     except service.CandidateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except service.CandidateHasApplicationsError:
+        raise HTTPException(status.HTTP_409_CONFLICT, HAS_APPLICATIONS) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

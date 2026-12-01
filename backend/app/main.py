@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.config import settings
-from app.routers import candidates
+from app.routers import applications, candidates, clients, interviews, missions, slots
 
 app = FastAPI(title="Interim Agents API", version="0.1.0")
 
@@ -29,3 +29,8 @@ def health() -> HealthRead:
 
 
 app.include_router(candidates.router)
+app.include_router(clients.router)
+app.include_router(missions.router)
+app.include_router(applications.router)
+app.include_router(slots.router)
+app.include_router(interviews.router)

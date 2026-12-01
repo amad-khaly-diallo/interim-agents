@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import events
+from app.models.application import Application
 from app.models.candidate import Candidate, CandidateStatus
 from app.schemas.candidate import CandidateCreate, CandidateUpdate
 
@@ -17,6 +18,10 @@ class CandidateNotFoundError(Exception):
 
 class CandidateEmailTakenError(Exception):
     """Raised when another candidate already uses this email."""
+
+
+class CandidateHasApplicationsError(Exception):
+    """Raised when deleting a candidate that still has applications."""
 
 
 def _event_payload(candidate: Candidate) -> dict[str, Any]:
@@ -105,8 +110,17 @@ def update(db: Session, candidate_id: int, data: CandidateUpdate) -> Candidate:
 
 def delete(db: Session, candidate_id: int) -> None:
     candidate = get(db, candidate_id)
+    has_applications = db.scalar(
+        select(Application.id).where(Application.candidate_id == candidate_id).limit(1)
+    )
+    if has_applications is not None:
+        raise CandidateHasApplicationsError
     db.delete(candidate)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:  # an application was created between the check and the delete
+        db.rollback()
+        raise CandidateHasApplicationsError from exc
     # Right to erasure: purge earlier events about this candidate (names, city...) from the
     # in-memory history, then announce the deletion with the id only.
     events.forget(

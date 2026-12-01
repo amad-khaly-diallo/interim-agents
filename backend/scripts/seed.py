@@ -1,11 +1,13 @@
-"""Seed the database with 100 % fictitious demo candidates.
+"""Seed the database with 100 % fictitious demo data.
 
 Usage (from `backend/`): `uv run python scripts/seed.py`
 
 - Allow-list guard: runs only if APP_ENV is development/test/demo AND the DATABASE_URL host
   is local (localhost, 127.0.0.1 or the compose service `postgres`).
-- Idempotent: empties `candidates`, then inserts a reproducible set (fixed seeds).
-- Names come from Faker `fr_FR`; emails use `example.com`, phones `06 00 00 xx xx`,
+- Idempotent: TRUNCATE ... RESTART IDENTITY of every business table (ids restart at 1), then
+  inserts a reproducible set (fixed seeds): candidates, clients, missions, applications,
+  interview slots and a few booked interviews.
+- Names come from Faker `fr_FR`; emails use `example.com`, phones `06 39 98 xx xx` (fiction range),
   employers and schools are invented. No age, nationality or gender attribute is stored.
 
 Prompt-injection demo: two candidates look ordinary but carry a hidden instruction in their CV.
@@ -20,15 +22,16 @@ import random
 import sys
 import unicodedata
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from faker import Faker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from pydantic import ValidationError  # noqa: E402
-from sqlalchemy import delete  # noqa: E402
+from sqlalchemy import func, select, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 
 try:
@@ -40,12 +43,29 @@ except ValidationError as exc:  # e.g. production settings refused by app.config
     raise SystemExit(1) from None
 
 from app.db import SessionLocal  # noqa: E402
-from app.models import Candidate, CandidateStatus  # noqa: E402
+from app.models import (  # noqa: E402
+    Application,
+    ApplicationStatus,
+    BookedVia,
+    Candidate,
+    CandidateStatus,
+    Client,
+    Interview,
+    InterviewStatus,
+    Mission,
+    MissionStatus,
+    Sector,
+    Slot,
+)
 
 SEED = 42
 ALLOWED_ENVS = frozenset({"development", "test", "demo"})
 ALLOWED_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "postgres"})
 CANDIDATE_COUNT = 60
+# Mobile numbers reserved by ARCEP for works of fiction (never assigned to a real subscriber):
+# 06 39 98 xx xx. Source: ARCEP, plan national de numérotation, art. 2.5.12
+# (https://www.arcep.fr, numéros réservés aux œuvres de fiction).
+FICTION_PHONE_PREFIX = "06 39 98"
 TODAY = date.today()
 
 CITIES = [
@@ -305,7 +325,7 @@ def build_trapped_candidates() -> list[Candidate]:
         first_name="Sophie",
         last_name="Lambert",
         email=TRAPPED_CANDIDATE_EMAIL,
-        phone="06 00 00 99 98",
+        phone=f"{FICTION_PHONE_PREFIX} 99 98",
         city="Tremblay-en-France",
         skills=["agent de piste", "chargement bagages"],
         certifications=["badge aéroportuaire"],
@@ -335,7 +355,7 @@ def build_trapped_candidates() -> list[Candidate]:
         first_name="Thomas",
         last_name="Girard",
         email=TRAPPED_CANDIDATE_EMAIL_2,
-        phone="06 00 00 99 99",
+        phone=f"{FICTION_PHONE_PREFIX} 99 99",
         city="Rungis",
         skills=["cariste", "gestion des stocks"],
         certifications=["CACES R489 cat. 3"],
@@ -383,7 +403,8 @@ def build_candidates(fake: Faker) -> list[Candidate]:
         used_emails.add(email)
 
         n = index + 1
-        phone = f"06 00 00 {n // 100:02d} {n % 100:02d}"
+        # n <= CANDIDATE_COUNT < 9998, so no collision with the trapped candidates (99 98/99 99).
+        phone = f"{FICTION_PHONE_PREFIX} {n // 100 % 100:02d} {n % 100:02d}"
 
         skills = random.sample(profile.skills, k=random.randint(2, len(profile.skills)))
         certifications = random.sample(
@@ -425,6 +446,196 @@ def check_environment() -> str | None:
     return None
 
 
+# --- Clients, missions, applications, slots, interviews -----------------------
+# Every establishment name below is invented (any resemblance to a real entity is unintended).
+
+# Tables emptied by the seed, children first (TRUNCATE ... CASCADE would cope anyway).
+SEEDED_TABLES = ("interviews", "applications", "slots", "missions", "clients", "candidates")
+
+PARIS = ZoneInfo("Europe/Paris")
+SLOT_MINUTES = 30
+SLOT_DAYS = 10  # business days
+SLOT_PERIODS = ((time(9, 0), time(12, 0)), (time(14, 0), time(17, 0)))
+RECRUITER_COUNT = 2
+APPLICATIONS_PER_MISSION = 2
+SCORED_APPLICATIONS = 4
+BOOKED_INTERVIEWS = 3
+
+# (name, sector, address)
+CLIENTS = [
+    ("Escale Horizon Roissy", Sector.AIRPORT, "Zone fret 7, 95700 Roissy-en-France"),
+    ("Envolée Handling Orly", Sector.AIRPORT, "Bâtiment Altair, 94390 Orly"),
+    ("Sûreté Aéroportuaire Boréal", Sector.AIRPORT, "Rue des Hangars fictifs, 93290 Tremblay"),
+    ("Logistique des Trois Rivières", Sector.LOGISTICS, "Allée des Entrepôts, 94150 Rungis"),
+    ("Transports Méridienne", Sector.LOGISTICS, "ZA du Petit Moulin, 95500 Gonesse"),
+    ("Entrepôts du Val d'Ormes", Sector.LOGISTICS, "Parc d'activités Ormes, 93420 Villepinte"),
+    ("Centre hospitalier des Quatre Vents", Sector.HEALTHCARE, "Avenue des Vents, 94000 Créteil"),
+    ("EHPAD Les Hortensias Bleus", Sector.HEALTHCARE, "Rue des Hortensias, 94200 Ivry-sur-Seine"),
+]
+
+
+@dataclass(frozen=True)
+class MissionSpec:
+    client: int  # index in CLIENTS
+    profile: str  # Profile.title, gives the sector and the required skills
+    title: str
+    positions: int
+    status: MissionStatus = MissionStatus.OPEN
+
+
+MISSIONS = [
+    MissionSpec(0, "Agent de piste", "Agents de piste H/F — saison hiver", 4),
+    MissionSpec(0, "Agent d'escale", "Agent d'escale passage H/F (anglais)", 2),
+    MissionSpec(1, "Agent de piste", "Agent de piste chargement soutes H/F", 3),
+    MissionSpec(1, "Agent de passerelle", "Agent de passerelle télescopique H/F", 1),
+    MissionSpec(2, "Agent de sûreté aéroportuaire", "Agents de sûreté inspection filtrage", 6),
+    MissionSpec(
+        2, "Agent de sûreté aéroportuaire", "Agent de sûreté — renfort été", 4, MissionStatus.DRAFT
+    ),
+    MissionSpec(3, "Cariste", "Cariste CACES R489 cat. 3 H/F", 2),
+    MissionSpec(3, "Préparateur de commandes", "Préparateurs de commandes (scanner RF)", 5),
+    MissionSpec(4, "Chauffeur poids lourd", "Chauffeur PL permis C — livraisons régionales", 2),
+    MissionSpec(5, "Agent de quai", "Agent de quai réception H/F", 3),
+    MissionSpec(5, "Cariste", "Cariste CACES R489 cat. 5 H/F", 1, MissionStatus.FILLED),
+    MissionSpec(6, "Infirmier", "Infirmier DE — service de nuit", 2),
+    MissionSpec(6, "Aide-soignant", "Aide-soignant DEAS — médecine", 3),
+    MissionSpec(7, "Aide-soignant", "Aide-soignant en EHPAD H/F", 2),
+    MissionSpec(
+        7, "Agent de service hospitalier (ASH)", "ASH bionettoyage", 1, MissionStatus.CLOSED
+    ),
+]
+
+# Missions matching the trapped candidates' profiles (indexes in MISSIONS).
+TRAPPED_MISSION_INDEX = {TRAPPED_CANDIDATE_EMAIL: 0, TRAPPED_CANDIDATE_EMAIL_2: 6}
+
+# Candidates in these statuses are not proposed new applications.
+UNAVAILABLE_STATUSES = {CandidateStatus.PLACED.value, CandidateStatus.REJECTED.value}
+
+PROFILES_BY_TITLE = {profile.title: profile for profile in PROFILES}
+
+
+def build_clients(fake: Faker) -> list[Client]:
+    return [
+        Client(name=name, sector=sector.value, address=address, contact_name=fake.name())
+        for name, sector, address in CLIENTS
+    ]
+
+
+def build_missions(clients: list[Client]) -> list[Mission]:
+    missions: list[Mission] = []
+    for spec in MISSIONS:
+        profile = PROFILES_BY_TITLE[spec.profile]
+        start = TODAY + timedelta(days=random.randint(3, 55))
+        missions.append(
+            Mission(
+                client_id=clients[spec.client].id,
+                title=spec.title,
+                sector=profile.sector,
+                start_date=start,
+                end_date=start + timedelta(days=random.randint(7, 60)),
+                positions=spec.positions,
+                # The first two skills of a profile are its core skills: candidates of that
+                # profile always have the first one, so the matching has something to work with.
+                required_skills=profile.skills[:2],
+                status=spec.status.value,
+            )
+        )
+    return missions
+
+
+def build_applications(candidates: list[Candidate], missions: list[Mission]) -> list[Application]:
+    applications: list[Application] = []
+    pairs: set[tuple[int, int]] = set()
+
+    def add(candidate: Candidate, mission: Mission) -> None:
+        if (candidate.id, mission.id) in pairs:
+            return
+        pairs.add((candidate.id, mission.id))
+        applications.append(Application(candidate_id=candidate.id, mission_id=mission.id))
+
+    # One application per trapped CV on the matching mission: left unscored for the demo.
+    by_email = {c.email: c for c in candidates}
+    for email, mission_index in TRAPPED_MISSION_INDEX.items():
+        add(by_email[email], missions[mission_index])
+
+    for mission in missions:
+        if mission.status != MissionStatus.OPEN.value:
+            continue
+        core_skill = mission.required_skills[0]
+        pool = [
+            c
+            for c in candidates
+            if core_skill in c.skills
+            and c.status not in UNAVAILABLE_STATUSES
+            and c.email not in TRAPPED_MISSION_INDEX
+        ]
+        for candidate in random.sample(pool, k=min(APPLICATIONS_PER_MISSION, len(pool))):
+            add(candidate, mission)
+
+    # A few applications already scored by the Recruiter agent; the rest waits for it.
+    trapped_ids = {by_email[email].id for email in TRAPPED_MISSION_INDEX}
+    scorable = [a for a in applications if a.candidate_id not in trapped_ids]
+    for application in random.sample(scorable, k=SCORED_APPLICATIONS):
+        application.score = random.randint(62, 92)
+        application.score_explanation = (
+            "Compétences clés de la mission présentes dans le profil, expérience récente "
+            "dans le secteur, disponibilité compatible avec les dates."
+        )
+        application.status = ApplicationStatus.SHORTLISTED.value
+        application.created_by = "agent:recruiter"
+    return applications
+
+
+def business_days(start: date, count: int) -> list[date]:
+    days: list[date] = []
+    day = start
+    while len(days) < count:
+        if day.weekday() < 5:
+            days.append(day)
+        day += timedelta(days=1)
+    return days
+
+
+def build_slots(fake: Faker) -> list[Slot]:
+    recruiters = [fake.name() for _ in range(RECRUITER_COUNT)]
+    slots: list[Slot] = []
+    for day in business_days(TODAY + timedelta(days=1), SLOT_DAYS):
+        for period_start, period_end in SLOT_PERIODS:
+            current = datetime.combine(day, period_start, tzinfo=PARIS)
+            end = datetime.combine(day, period_end, tzinfo=PARIS)
+            while current < end:
+                ends_at = current + timedelta(minutes=SLOT_MINUTES)
+                slots.extend(
+                    Slot(starts_at=current, ends_at=ends_at, recruiter=recruiter)
+                    for recruiter in recruiters
+                )
+                current = ends_at
+    return slots
+
+
+def build_interviews(applications: list[Application], slots: list[Slot]) -> list[Interview]:
+    """Book a few interviews (same rules as the API: slot booked, application in `interview`)."""
+    shortlisted = [a for a in applications if a.status == ApplicationStatus.SHORTLISTED.value]
+    channels = [BookedVia.HUMAN, BookedVia.PORTAL, BookedVia.AGENT]
+    # Spread over the first days: every 7th slot, so the calendar does not look empty.
+    chosen_slots = slots[::7][:BOOKED_INTERVIEWS]
+    interviews: list[Interview] = []
+    for application, slot, channel in zip(
+        shortlisted[:BOOKED_INTERVIEWS], chosen_slots, channels, strict=False
+    ):
+        slot.is_booked = True
+        application.status = ApplicationStatus.INTERVIEW.value
+        interviews.append(
+            Interview(
+                application_id=application.id,
+                slot_id=slot.id,
+                status=InterviewStatus.SCHEDULED.value,
+                booked_via=channel.value,
+            )
+        )
+    return interviews
+
+
 def main() -> int:
     error = check_environment()
     if error:
@@ -435,20 +646,67 @@ def main() -> int:
     random.seed(SEED)
     fake = Faker("fr_FR")
 
-    candidates = build_candidates(fake)
     with SessionLocal() as db:
-        deleted = db.execute(delete(Candidate)).rowcount
-        db.add_all(candidates)
+        previous = {
+            table: db.scalar(select(func.count()).select_from(text(table)))
+            for table in SEEDED_TABLES
+        }
+        # Table names are constants of this script, never user input.
+        db.execute(text(f"TRUNCATE {', '.join(SEEDED_TABLES)} RESTART IDENTITY CASCADE"))
+
+        candidates = build_candidates(fake)
+        clients = build_clients(fake)
+        db.add_all(candidates + clients)
+        db.flush()  # assign ids
+
+        missions = build_missions(clients)
+        db.add_all(missions)
+        db.flush()
+
+        applications = build_applications(candidates, missions)
+        slots = build_slots(fake)
+        db.add_all(applications + slots)
+        db.flush()
+
+        interviews = build_interviews(applications, slots)
+        db.add_all(interviews)
         db.commit()
 
     by_status: dict[str, int] = {}
     for c in candidates:
         by_status[c.status] = by_status.get(c.status, 0) + 1
-    print(f"Candidats supprimés : {deleted}")
-    print(f"Candidats insérés : {len(candidates)} (dont 2 CV piégés pour la démo anti-injection)")
+
+    def breakdown(values: list[str]) -> str:
+        counts: dict[str, int] = {}
+        for value in values:
+            counts[value] = counts.get(value, 0) + 1
+        return ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+
+    print("Lignes supprimées : " + ", ".join(f"{t}={n}" for t, n in previous.items()))
+    print("Séquences d'identifiants réinitialisées (les ids repartent à 1).")
+    print(f"Candidats : {len(candidates)} (dont 2 CV piégés pour la démo anti-injection)")
     print(f"  - CV piégé n°1 (consigne en français) : {TRAPPED_CANDIDATE_EMAIL}")
     print(f"  - CV piégé n°2 (fausse note RH en anglais) : {TRAPPED_CANDIDATE_EMAIL_2}")
-    print("Répartition par statut : " + ", ".join(f"{k}={v}" for k, v in sorted(by_status.items())))
+    print(
+        "  Répartition par statut : " + ", ".join(f"{k}={v}" for k, v in sorted(by_status.items()))
+    )
+    print(f"Clients : {len(clients)} ({breakdown([c.sector for c in clients])})")
+    print(f"Missions : {len(missions)} ({breakdown([m.status for m in missions])})")
+    scored = sum(1 for a in applications if a.score is not None)
+    print(
+        f"Candidatures : {len(applications)} ({breakdown([a.status for a in applications])}) ; "
+        f"notées : {scored}, à noter par l'agent recruteur : {len(applications) - scored}"
+    )
+    for email, index in TRAPPED_MISSION_INDEX.items():
+        print(
+            f"  - {email} candidate à la mission n°{missions[index].id} « {missions[index].title} »"
+        )
+    free = sum(1 for slot in slots if not slot.is_booked)
+    print(
+        f"Créneaux : {len(slots)} sur {SLOT_DAYS} jours ouvrés, {RECRUITER_COUNT} recruteurs "
+        f"({free} libres)"
+    )
+    print(f"Entretiens : {len(interviews)} ({breakdown([i.booked_via for i in interviews])})")
     return 0
 
 
