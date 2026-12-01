@@ -16,6 +16,13 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 NOT_FOUND = "Interview not found"
 SLOT_TAKEN = "Slot already booked"
+NOT_BOOKABLE = "Application must be pending or shortlisted to book an interview"
+ALREADY_SCHEDULED = "Application already has a scheduled interview"
+CONFLICT = "Interview conflicts with existing data"
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
 
 
 def _get_or_404(db: Session, interview_id: int) -> Interview:
@@ -51,18 +58,29 @@ def create_interview(payload: InterviewCreate, db: DbSession):
     except service.InterviewReferenceNotFoundError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     except service.SlotAlreadyBookedError:
-        raise HTTPException(status.HTTP_409_CONFLICT, SLOT_TAKEN) from None
+        raise _conflict(SLOT_TAKEN) from None
+    except service.ApplicationNotBookableError:
+        raise _conflict(NOT_BOOKABLE) from None
+    except service.ApplicationAlreadyScheduledError:
+        raise _conflict(ALREADY_SCHEDULED) from None
+    except service.InterviewConflictError:
+        raise _conflict(CONFLICT) from None
 
 
 @router.patch("/{interview_id}", response_model=InterviewRead)
 def update_interview(interview_id: int, payload: InterviewUpdate, db: DbSession):
-    """`status=cancelled` frees the slot."""
+    """`status=cancelled` frees the slot and puts the application back to `shortlisted`.
+
+    Allowed: scheduled -> done|no_show|cancelled, done <-> no_show. Cancelled is final.
+    """
     try:
         return service.update(db, interview_id, payload)
     except service.InterviewNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
-    except service.SlotAlreadyBookedError:
-        raise HTTPException(status.HTTP_409_CONFLICT, SLOT_TAKEN) from None
+    except service.InvalidInterviewTransitionError as exc:
+        raise _conflict(str(exc)) from None
+    except service.InterviewConflictError:
+        raise _conflict(CONFLICT) from None
 
 
 @router.delete("/{interview_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -71,4 +89,6 @@ def delete_interview(interview_id: int, db: DbSession) -> Response:
         service.delete(db, interview_id)
     except service.InterviewNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except service.InterviewConflictError:
+        raise _conflict(CONFLICT) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -65,10 +65,15 @@ def create_application(payload: ApplicationCreate, db: DbSession):
 
 @router.patch("/{application_id}", response_model=ApplicationRead)
 def update_application(application_id: int, payload: ApplicationUpdate, db: DbSession):
+    """Status changes follow a transition table (409 otherwise); a score needs an explanation."""
     try:
         return service.update(db, application_id, payload)
     except service.ApplicationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except service.InvalidScoreError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    except service.InvalidStatusTransitionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
 
 
 @router.delete("/{application_id}", status_code=status.HTTP_204_NO_CONTENT)

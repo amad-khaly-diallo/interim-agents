@@ -1,5 +1,10 @@
 """Business logic for applications. Routes stay thin and call these functions.
 
+Status workflow (PATCH): see `ALLOWED_TRANSITIONS`.
+- `interview` is only set by the interviews service (booking) and only left by cancelling
+  the interview;
+- `accepted` will require a human approval (approvals, next iteration): refused here.
+
 Events carry ids, status and score only: never the score explanation (it may quote the CV).
 """
 
@@ -15,6 +20,20 @@ from app.models.candidate import Candidate
 from app.models.interview import Interview
 from app.models.mission import Mission
 from app.schemas.application import ApplicationCreate, ApplicationUpdate
+from app.services.db_errors import FOREIGN_KEY_VIOLATION, sqlstate
+
+S = ApplicationStatus
+ALLOWED_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {
+    S.PENDING: frozenset({S.SHORTLISTED, S.REJECTED}),
+    S.SHORTLISTED: frozenset({S.REJECTED, S.PENDING}),
+    S.REJECTED: frozenset({S.PENDING}),
+    S.INTERVIEW: frozenset(),
+    S.ACCEPTED: frozenset(),
+}
+
+MSG_INTERVIEW_TARGET = "Status 'interview' is set by booking an interview (POST /interviews)"
+MSG_ACCEPTED_TARGET = "Status 'accepted' requires human approval"
+MSG_LEAVE_INTERVIEW = "Application is in interview: cancel the interview to change its status"
 
 
 class ApplicationNotFoundError(Exception):
@@ -37,6 +56,14 @@ class ApplicationHasInterviewsError(Exception):
     """Raised when deleting an application that still has interviews."""
 
 
+class InvalidStatusTransitionError(Exception):
+    """Raised when a status change is not allowed (-> 409, message is user-facing)."""
+
+
+class InvalidScoreError(Exception):
+    """Raised when the update would leave a score without explanation (-> 422)."""
+
+
 def event_payload(application: Application) -> dict[str, Any]:
     """Light payload (ids, status, score). Also used by the interviews service."""
     return {
@@ -47,6 +74,22 @@ def event_payload(application: Application) -> dict[str, Any]:
         "score": application.score,
         "created_by": application.created_by,
     }
+
+
+def check_transition(current: ApplicationStatus, target: ApplicationStatus) -> None:
+    """Raise `InvalidStatusTransitionError` unless `current -> target` is allowed via PATCH."""
+    if current == target:
+        return
+    if target == S.INTERVIEW:
+        raise InvalidStatusTransitionError(MSG_INTERVIEW_TARGET)
+    if target == S.ACCEPTED:
+        raise InvalidStatusTransitionError(MSG_ACCEPTED_TARGET)
+    if current == S.INTERVIEW:
+        raise InvalidStatusTransitionError(MSG_LEAVE_INTERVIEW)
+    if target not in ALLOWED_TRANSITIONS[current]:
+        raise InvalidStatusTransitionError(
+            f"Status transition '{current.value}' -> '{target.value}' is not allowed"
+        )
 
 
 def list_(
@@ -76,8 +119,8 @@ def list_(
     return list(db.scalars(stmt))
 
 
-def get(db: Session, application_id: int) -> Application:
-    application = db.get(Application, application_id)
+def get(db: Session, application_id: int, *, for_update: bool = False) -> Application:
+    application = db.get(Application, application_id, with_for_update=for_update)
     if application is None:
         raise ApplicationNotFoundError
     return application
@@ -96,25 +139,45 @@ def create(db: Session, data: ApplicationCreate) -> Application:
     )
     if duplicate is not None:
         raise ApplicationAlreadyExistsError
-    values = data.model_dump()
-    values["status"] = data.status.value
-    application = Application(**values)
+    application = Application(**data.model_dump(), status=S.PENDING.value)
     db.add(application)
     try:
         db.commit()
-    except IntegrityError as exc:  # concurrent duplicate insert
+    except IntegrityError as exc:
         db.rollback()
-        raise ApplicationAlreadyExistsError from exc
+        if sqlstate(exc) == FOREIGN_KEY_VIOLATION:  # candidate/mission deleted meanwhile
+            raise ApplicationReferenceNotFoundError("Candidate or mission") from exc
+        raise ApplicationAlreadyExistsError from exc  # concurrent duplicate insert
     db.refresh(application)
     events.publish("applications.created", event_payload(application))
     return application
 
 
 def update(db: Session, application_id: int, data: ApplicationUpdate) -> Application:
-    application = get(db, application_id)
+    application = get(db, application_id, for_update=True)
     changes = data.model_dump(exclude_unset=True)
+
     if "status" in changes:
-        changes["status"] = ApplicationStatus(changes["status"]).value
+        target = S(changes["status"])
+        try:
+            check_transition(S(application.status), target)
+        except InvalidStatusTransitionError:
+            db.rollback()  # release the row lock
+            raise
+        changes["status"] = target.value
+
+    if "score" in changes and changes["score"] is None:
+        changes["score_explanation"] = None  # clearing the score clears its explanation
+    score = changes.get("score", application.score)
+    explanation = changes.get("score_explanation", application.score_explanation)
+    if (score is None) != (explanation is None):
+        db.rollback()
+        raise InvalidScoreError(
+            "score_explanation is required when a score is given"
+            if score is not None
+            else "score_explanation cannot be given without a score"
+        )
+
     for field, value in changes.items():
         setattr(application, field, value)
     db.commit()

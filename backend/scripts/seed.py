@@ -614,7 +614,8 @@ def build_slots(fake: Faker) -> list[Slot]:
 
 
 def build_interviews(applications: list[Application], slots: list[Slot]) -> list[Interview]:
-    """Book a few interviews (same rules as the API: slot booked, application in `interview`)."""
+    """Book a few interviews with the API rules: only `shortlisted` applications, one scheduled
+    interview per application, slot marked booked, application moved to `interview`."""
     shortlisted = [a for a in applications if a.status == ApplicationStatus.SHORTLISTED.value]
     channels = [BookedVia.HUMAN, BookedVia.PORTAL, BookedVia.AGENT]
     # Spread over the first days: every 7th slot, so the calendar does not look empty.
@@ -634,6 +635,19 @@ def build_interviews(applications: list[Application], slots: list[Slot]) -> list
             )
         )
     return interviews
+
+
+def check_invariants(applications: list[Application], interviews: list[Interview]) -> None:
+    """The seed bypasses the API: re-check the business rules it would have enforced."""
+    for application in applications:
+        if (application.score is None) != (application.score_explanation is None):
+            raise RuntimeError(f"application {application.id}: score without explanation")
+    booked = [i.application_id for i in interviews]
+    if len(booked) != len(set(booked)):
+        raise RuntimeError("several scheduled interviews for the same application")
+    slots_used = [i.slot_id for i in interviews]
+    if len(slots_used) != len(set(slots_used)):
+        raise RuntimeError("several interviews on the same slot")
 
 
 def main() -> int:
@@ -669,6 +683,7 @@ def main() -> int:
         db.flush()
 
         interviews = build_interviews(applications, slots)
+        check_invariants(applications, interviews)
         db.add_all(interviews)
         db.commit()
 

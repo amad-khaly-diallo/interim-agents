@@ -39,7 +39,7 @@ def test_create_minimal_client(client: TestClient) -> None:
         {"name": "a" * 151},
         {"address": "a" * 256},
         {"contact_name": "a" * 151},
-        {"name": "​​"},
+        {"name": "\u200b\u200b"},
     ],
 )
 def test_create_invalid_returns_422(client: TestClient, overrides: dict[str, Any]) -> None:
@@ -47,7 +47,7 @@ def test_create_invalid_returns_422(client: TestClient, overrides: dict[str, Any
 
 
 def test_text_fields_are_sanitized(client: TestClient) -> None:
-    body = make_client(client, name="Clinique​ des‮ Tilleuls\x00")
+    body = make_client(client, name="Clinique\u200b des\u202e Tilleuls\x00")
     assert body["name"] == "Clinique des Tilleuls"
 
 

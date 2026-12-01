@@ -1,11 +1,16 @@
 """Business logic for interviews: booking a slot is a single transaction.
 
-- create: locks the slot row (SELECT ... FOR UPDATE), refuses it if already booked, then marks
-  the slot booked and moves the application to `interview`, all in one commit.
-- cancel (PATCH status=cancelled) frees the slot; un-cancelling re-books it if still free.
-- delete frees the slot if the interview was still holding it.
-A partial unique index on interviews(slot_id) WHERE status <> 'cancelled' is the last line of
-defense against double booking under concurrency.
+Locks are always taken in the same order (application, then slot) to avoid deadlocks.
+- create: locks the application (must be `pending` or `shortlisted`, without another scheduled
+  interview) and the slot (must be free), then marks the slot booked and moves the
+  application to `interview`, all in one commit.
+- status workflow: see `ALLOWED_TRANSITIONS`. Cancelling a scheduled interview frees the slot
+  and puts the application back to `shortlisted`; a cancelled interview is final (book a new
+  one instead).
+- delete: same side effects as a cancellation if the interview was still scheduled.
+Two partial unique indexes back these rules under concurrency:
+`uq_interviews_slot_id_active` (one non-cancelled interview per slot) and
+`uq_interviews_application_id_scheduled` (one scheduled interview per application).
 """
 
 from typing import Any
@@ -21,6 +26,22 @@ from app.models.slot import Slot
 from app.schemas.interview import InterviewCreate, InterviewUpdate
 from app.services import applications as applications_service
 from app.services import slots as slots_service
+from app.services.db_errors import FOREIGN_KEY_VIOLATION, constraint_name, sqlstate
+
+SLOT_CONSTRAINT = "uq_interviews_slot_id_active"
+APPLICATION_CONSTRAINT = "uq_interviews_application_id_scheduled"
+
+BOOKABLE_STATUSES = frozenset(
+    {ApplicationStatus.PENDING.value, ApplicationStatus.SHORTLISTED.value}
+)
+
+IS = InterviewStatus
+ALLOWED_TRANSITIONS: dict[InterviewStatus, frozenset[InterviewStatus]] = {
+    IS.SCHEDULED: frozenset({IS.DONE, IS.NO_SHOW, IS.CANCELLED}),
+    IS.DONE: frozenset({IS.NO_SHOW}),  # correction of the outcome
+    IS.NO_SHOW: frozenset({IS.DONE}),
+    IS.CANCELLED: frozenset(),
+}
 
 
 class InterviewNotFoundError(Exception):
@@ -39,6 +60,22 @@ class SlotAlreadyBookedError(Exception):
     """Raised when the slot is already held by another interview."""
 
 
+class ApplicationNotBookableError(Exception):
+    """Raised when the application status does not allow booking an interview."""
+
+
+class ApplicationAlreadyScheduledError(Exception):
+    """Raised when the application already has a scheduled interview."""
+
+
+class InvalidInterviewTransitionError(Exception):
+    """Raised when an interview status change is not allowed (-> 409)."""
+
+
+class InterviewConflictError(Exception):
+    """Any other integrity conflict (-> 409, generic message)."""
+
+
 def _event_payload(interview: Interview) -> dict[str, Any]:
     return {
         "id": interview.id,
@@ -49,16 +86,49 @@ def _event_payload(interview: Interview) -> dict[str, Any]:
     }
 
 
-def _lock_slot(db: Session, slot_id: int) -> Slot | None:
-    return db.scalar(select(Slot).where(Slot.id == slot_id).with_for_update())
+def _lock(db: Session, model: type[Application] | type[Slot], row_id: int) -> Any:
+    return db.scalar(select(model).where(model.id == row_id).with_for_update())
 
 
-def _commit_booking(db: Session) -> None:
+def _commit(db: Session) -> None:
+    """Commit, translating a constraint violation into the matching business error."""
     try:
         db.commit()
-    except IntegrityError as exc:  # partial unique index on slot_id hit by a concurrent booking
+    except IntegrityError as exc:
         db.rollback()
-        raise SlotAlreadyBookedError from exc
+        name = constraint_name(exc)
+        if name == SLOT_CONSTRAINT:
+            raise SlotAlreadyBookedError from exc
+        if name == APPLICATION_CONSTRAINT:
+            raise ApplicationAlreadyScheduledError from exc
+        if sqlstate(exc) == FOREIGN_KEY_VIOLATION:
+            raise InterviewReferenceNotFoundError("Application or slot") from exc
+        raise InterviewConflictError from exc
+
+
+def _publish_side_effects(slot: Slot | None, application: Application | None) -> None:
+    if slot is not None:
+        events.publish(
+            "slots.updated", {**slots_service.event_payload(slot), "changed": ["is_booked"]}
+        )
+    if application is not None:
+        events.publish(
+            "applications.updated",
+            {**applications_service.event_payload(application), "changed": ["status"]},
+        )
+
+
+def _release(db: Session, interview: Interview) -> tuple[Slot | None, Application | None]:
+    """Free the slot and put the application back to `shortlisted` (scheduled interview)."""
+    application = _lock(db, Application, interview.application_id)
+    slot = _lock(db, Slot, interview.slot_id)
+    if slot is not None:
+        slot.is_booked = False
+    if application is not None and application.status == ApplicationStatus.INTERVIEW.value:
+        application.status = ApplicationStatus.SHORTLISTED.value
+    else:
+        application = None  # unchanged: no event
+    return slot, application
 
 
 def list_(
@@ -86,14 +156,28 @@ def get(db: Session, interview_id: int) -> Interview:
 
 
 def create(db: Session, data: InterviewCreate) -> Interview:
-    application = db.get(Application, data.application_id)
+    application: Application | None = _lock(db, Application, data.application_id)
     if application is None:
+        db.rollback()
         raise InterviewReferenceNotFoundError("Application")
-    slot = _lock_slot(db, data.slot_id)
+    if application.status not in BOOKABLE_STATUSES:
+        db.rollback()
+        raise ApplicationNotBookableError
+    already_scheduled = db.scalar(
+        select(Interview.id).where(
+            Interview.application_id == application.id,
+            Interview.status == InterviewStatus.SCHEDULED.value,
+        )
+    )
+    if already_scheduled is not None:
+        db.rollback()
+        raise ApplicationAlreadyScheduledError
+    slot: Slot | None = _lock(db, Slot, data.slot_id)
     if slot is None:
+        db.rollback()
         raise InterviewReferenceNotFoundError("Slot")
     if slot.is_booked:
-        db.rollback()  # release the row lock
+        db.rollback()  # release the row locks
         raise SlotAlreadyBookedError
 
     interview = Interview(
@@ -105,16 +189,12 @@ def create(db: Session, data: InterviewCreate) -> Interview:
     slot.is_booked = True
     application.status = ApplicationStatus.INTERVIEW.value
     db.add(interview)
-    _commit_booking(db)
+    _commit(db)
     for obj in (interview, slot, application):
         db.refresh(obj)
 
     events.publish("interviews.created", _event_payload(interview))
-    events.publish("slots.updated", {**slots_service.event_payload(slot), "changed": ["is_booked"]})
-    events.publish(
-        "applications.updated",
-        {**applications_service.event_payload(application), "changed": ["status"]},
-    )
+    _publish_side_effects(slot, application)
     return interview
 
 
@@ -122,46 +202,38 @@ def update(db: Session, interview_id: int, data: InterviewUpdate) -> Interview:
     interview = get(db, interview_id)
     changes = data.model_dump(exclude_unset=True)
     slot: Slot | None = None
+    application: Application | None = None
 
     if "status" in changes:
-        new_status = InterviewStatus(changes["status"]).value
-        was_cancelled = interview.status == InterviewStatus.CANCELLED.value
-        is_cancelled = new_status == InterviewStatus.CANCELLED.value
-        if was_cancelled != is_cancelled:
-            slot = _lock_slot(db, interview.slot_id)
-            assert slot is not None  # FK guarantees it
-            if is_cancelled:
-                slot.is_booked = False  # cancellation frees the slot
-            elif slot.is_booked:
-                db.rollback()
-                raise SlotAlreadyBookedError  # re-activating, but someone took the slot meanwhile
-            else:
-                slot.is_booked = True
-        interview.status = new_status
+        current, target = InterviewStatus(interview.status), InterviewStatus(changes["status"])
+        if current != target and target not in ALLOWED_TRANSITIONS[current]:
+            raise InvalidInterviewTransitionError(
+                f"Interview status transition '{current.value}' -> '{target.value}' is not allowed"
+            )
+        if current == IS.SCHEDULED and target == IS.CANCELLED:
+            slot, application = _release(db, interview)
+        interview.status = target.value
 
-    _commit_booking(db)
+    _commit(db)
     db.refresh(interview)
     events.publish("interviews.updated", {**_event_payload(interview), "changed": sorted(changes)})
-    if slot is not None:
-        db.refresh(slot)
-        events.publish(
-            "slots.updated", {**slots_service.event_payload(slot), "changed": ["is_booked"]}
-        )
+    for obj in (slot, application):
+        if obj is not None:
+            db.refresh(obj)
+    _publish_side_effects(slot, application)
     return interview
 
 
 def delete(db: Session, interview_id: int) -> None:
     interview = get(db, interview_id)
     slot: Slot | None = None
-    if interview.status != InterviewStatus.CANCELLED.value:
-        slot = _lock_slot(db, interview.slot_id)
-        if slot is not None:
-            slot.is_booked = False
+    application: Application | None = None
+    if interview.status == InterviewStatus.SCHEDULED.value:
+        slot, application = _release(db, interview)
     db.delete(interview)
-    db.commit()
+    _commit(db)
     events.publish("interviews.deleted", {"id": interview_id})
-    if slot is not None:
-        db.refresh(slot)
-        events.publish(
-            "slots.updated", {**slots_service.event_payload(slot), "changed": ["is_booked"]}
-        )
+    for obj in (slot, application):
+        if obj is not None:
+            db.refresh(obj)
+    _publish_side_effects(slot, application)

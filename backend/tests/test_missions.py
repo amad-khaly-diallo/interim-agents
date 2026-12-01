@@ -53,7 +53,7 @@ def test_create_invalid_returns_422(client: TestClient, overrides: dict[str, Any
 
 
 def test_required_skills_are_sanitized(client: TestClient) -> None:
-    body = make_mission(client, required_skills=["cariste​", "CACES⁦ R489"])
+    body = make_mission(client, required_skills=["cariste\u200b", "CACES\u2066 R489"])
     assert body["required_skills"] == ["cariste", "CACES R489"]
 
 

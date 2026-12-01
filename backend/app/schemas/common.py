@@ -5,34 +5,56 @@ import unicodedata
 from collections.abc import Iterable
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
 
 TAG_MAX_ITEMS = 30
 TAG_MAX_LENGTH = 80
 
-# Characters that can hide text from a human reviewer while still being read by an LLM:
-# zero-width (U+200B-U+200F), word joiner (U+2060), BOM (U+FEFF), bidi controls
-# (U+202A-U+202E, U+2066-U+2069).
-_INVISIBLE_RE = re.compile("[​-‏⁠﻿‪-‮⁦-⁩]")
-_KEPT_CONTROLS = {"\n", "\t"}
+# Variation selectors (category Mn, so not covered by the `Cf` filter): they can smuggle data
+# invisibly after any character. U+FE00-U+FE0F and the supplement U+E0100-U+E01EF.
+# Escapes only: this source file must never contain a literal invisible or bidi character.
+_VARIATION_SELECTORS_RE = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+_KEPT_CONTROLS = frozenset({"\n", "\t"})
+
+
+def _is_hidden(ch: str) -> bool:
+    category = unicodedata.category(ch)
+    # Cf (format): zero-width, bidi controls, soft hyphen U+00AD, invisible operators
+    # U+2061-U+2064, U+180E, BOM, Unicode Tags U+E0000-U+E007F...
+    # Cc (control): everything except newline and tab.
+    return category == "Cf" or (category == "Cc" and ch not in _KEPT_CONTROLS)
 
 
 def sanitize_text(value: Any) -> Any:
-    """Remove invisible, bidi and control characters (except newline and tab).
+    """Normalize (NFKC) and remove invisible, bidi, format and control characters.
 
-    Non-string values are returned unchanged so that Pydantic reports the type error.
+    Newlines and tabs are kept. Non-string values are returned unchanged so that Pydantic
+    reports the type error.
     """
     if not isinstance(value, str):
         return value
     value = value.replace("\r\n", "\n").replace("\r", "\n")
-    value = _INVISIBLE_RE.sub("", value)
-    return "".join(ch for ch in value if ch in _KEPT_CONTROLS or unicodedata.category(ch) != "Cc")
+    # NFKC folds look-alike compatibility forms (full-width letters, ligatures...) so that
+    # what a human reads is what an LLM or a filter sees.
+    value = unicodedata.normalize("NFKC", value)
+    value = _VARIATION_SELECTORS_RE.sub("", value)
+    return "".join(ch for ch in value if not _is_hidden(ch))
 
 
-# Sanitization runs *before* the length constraints, so they apply to the cleaned text.
-CleanStr = Annotated[str, BeforeValidator(sanitize_text)]
+def clean_text(value: Any) -> Any:
+    """`sanitize_text` + strip leading/trailing whitespace (so "   " fails `min_length=1`)."""
+    value = sanitize_text(value)
+    return value.strip() if isinstance(value, str) else value
+
+
+def _dedupe(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))  # keeps the first occurrence, preserves order
+
+
+# Cleaning runs *before* the length constraints, so they apply to the cleaned text.
+CleanStr = Annotated[str, BeforeValidator(clean_text)]
 Tag = Annotated[CleanStr, Field(min_length=1, max_length=TAG_MAX_LENGTH)]
-TagList = Annotated[list[Tag], Field(max_length=TAG_MAX_ITEMS)]
+TagList = Annotated[list[Tag], Field(max_length=TAG_MAX_ITEMS), AfterValidator(_dedupe)]
 
 
 def reject_explicit_nulls(model: BaseModel, non_nullable: Iterable[str]) -> None:

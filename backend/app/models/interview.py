@@ -38,6 +38,13 @@ class Interview(TimestampMixin, Base):
             unique=True,
             postgresql_where=text("status <> 'cancelled'"),
         ),
+        # At most one scheduled interview per application at a time.
+        Index(
+            "uq_interviews_application_id_scheduled",
+            "application_id",
+            unique=True,
+            postgresql_where=text("status = 'scheduled'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

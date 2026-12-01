@@ -32,3 +32,9 @@ Pourquoi : un CV énorme noie la consigne système de l'agent (et coûte cher), 
 cachent une injection à l'humain mais pas au LLM. Limites (CV 20 000 car., 30 compétences de 80 car.)
 et suppression zero-width/bidi/contrôle dans les schémas Pydantic. Le texte reste lisible : l'injection
 n'est pas « filtrée », elle est neutralisée côté agent (donnée, jamais instruction).
+
+## 2026-12-01 · Les règles métier critiques sont dans la base, pas seulement dans le code
+Pourquoi : deux réservations simultanées ou un agent qui contourne l'API ne doivent jamais créer de
+double réservation. Verrous `SELECT … FOR UPDATE` + index uniques partiels (un créneau, un entretien
+programmé par candidature). Statuts de candidature en machine à états ; `accepted` réservé à la
+validation humaine. Écarté : contrôle applicatif seul (course possible entre lecture et écriture).

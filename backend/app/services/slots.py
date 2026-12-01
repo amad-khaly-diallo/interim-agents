@@ -63,8 +63,10 @@ def list_(
     return list(db.scalars(stmt))
 
 
-def get(db: Session, slot_id: int) -> Slot:
-    slot = db.get(Slot, slot_id)
+def get(db: Session, slot_id: int, *, for_update: bool = False) -> Slot:
+    # for_update: SELECT ... FOR UPDATE, so that is_booked cannot change (concurrent booking)
+    # between our check and our write.
+    slot = db.get(Slot, slot_id, with_for_update=for_update)
     if slot is None:
         raise SlotNotFoundError
     return slot
@@ -80,15 +82,17 @@ def create(db: Session, data: SlotCreate) -> Slot:
 
 
 def update(db: Session, slot_id: int, data: SlotUpdate) -> Slot:
-    slot = get(db, slot_id)
+    slot = get(db, slot_id, for_update=True)
     changes = data.model_dump(exclude_unset=True)
     starts_at = changes.get("starts_at", slot.starts_at)
     ends_at = changes.get("ends_at", slot.ends_at)
     if ends_at <= starts_at:
+        db.rollback()  # release the row lock
         raise InvalidSlotTimesError
     moved = starts_at != slot.starts_at or ends_at != slot.ends_at
     if slot.is_booked and moved:
         # Moving a booked slot would silently reschedule an interview: cancel and rebook instead.
+        db.rollback()
         raise SlotBookedError
     for field, value in changes.items():
         setattr(slot, field, value)
@@ -99,15 +103,17 @@ def update(db: Session, slot_id: int, data: SlotUpdate) -> Slot:
 
 
 def delete(db: Session, slot_id: int) -> None:
-    slot = get(db, slot_id)
+    slot = get(db, slot_id, for_update=True)
     if slot.is_booked:
+        db.rollback()
         raise SlotBookedError
     if db.scalar(select(Interview.id).where(Interview.slot_id == slot_id).limit(1)) is not None:
+        db.rollback()
         raise SlotHasInterviewsError
     db.delete(slot)
     try:
         db.commit()
-    except IntegrityError as exc:  # booked between the check and the delete
+    except IntegrityError as exc:  # an interview references the slot (FK)
         db.rollback()
-        raise SlotBookedError from exc
+        raise SlotHasInterviewsError from exc
     events.publish("slots.deleted", {"id": slot_id})
