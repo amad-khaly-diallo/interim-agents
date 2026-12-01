@@ -30,6 +30,9 @@ mcp: { servers: { interim: {
 - Liste blanche **par agent** : `agents.entries.<id>.tools.allow/deny` existe, mais le nom d'un outil MCP
   dans `tools.allow` n'est pas documenté → **à tester** (repli : un serveur MCP par rôle + `toolFilter`,
   et de toute façon token de service par agent côté API).
+- **Notre serveur MCP** (2026-12-01) : port 8100, une URL par agent (`http://mcp-server:8100/recruiter/mcp`,
+  `/scheduler/mcp`, `/orchestrator/mcp`, `/followup/mcp`), Bearer propre à chaque agent. L'exemple
+  ci-dessus (port 8001, `/mcp`) est celui de la doc OpenClaw, pas notre config.
 
 ## Telegram — https://docs.openclaw.ai/channels/telegram
 - `channels.telegram` : `botToken` ou `TELEGRAM_BOT_TOKEN`, **long polling par défaut** (conforme).

@@ -51,19 +51,24 @@ Agent → **outil MCP** → **API** → base. L'API :
 
 Statuts candidat : `new → screened → shortlisted → interview → placed / rejected`.
 
-## Catalogue des outils MCP (cible)
-| Outil | Agent(s) | Sensible ? |
-|---|---|---|
-| `search_candidates(skills, city, available_on)` | Recruteur, Orchestrateur | non |
-| `get_candidate(id)` | Recruteur, Suivi | non |
-| `score_application(candidate_id, mission_id)` | Recruteur | non |
-| `list_open_missions(sector?)` | tous | non |
-| `create_mission(...)` | Orchestrateur | non |
-| `list_free_slots(from, to)` | Planificateur | non |
-| `book_interview(application_id, slot_id)` | Planificateur | **oui → approval** |
-| `send_candidate_message(candidate_id, text)` | Suivi | **oui → approval** |
-| `propose_candidates_to_client(mission_id, ids)` | Orchestrateur | **oui → approval** |
-| `robot_command(command, payload)` | Orchestrateur | non |
+## Catalogue des outils MCP
+Un serveur MCP par agent dans un seul process (`mcp-server/`) : `/<agent>/mcp`, chacun avec seulement
+ses outils ; Bearer = `AGENT_TOKEN_<AGENT>` de cet agent, réutilisé vers l'API avec `X-Agent-Tool`.
+Le texte écrit par un candidat est renvoyé dans `<untrusted_data field="...">` (échappé) ; les CV sont
+pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
+
+| Outil | Route(s) API | Agent(s) | Sensible ? | État |
+|---|---|---|---|---|
+| `search_candidates(skill?, city?, status?, limit, offset)` | GET /candidates | Recruteur, Orchestrateur | non | fait |
+| `get_candidate(candidate_id)` | GET /candidates/{id} | Recruteur, Orchestrateur, Suivi | non | fait |
+| `score_application(candidate_id, mission_id, score, score_explanation)` | POST /applications, sinon GET + PATCH | Recruteur | non (note relue par un humain) | fait |
+| `list_open_missions(sector?, limit, offset)` | GET /missions?status=open | Recruteur, Orchestrateur | non | fait |
+| `create_mission(...)` | POST /missions | Orchestrateur | non | à faire |
+| `list_free_slots(start, end, limit)` | GET /slots?free_only=true | Planificateur, Orchestrateur | non | fait |
+| `book_interview(application_id, slot_id)` | POST /interviews → 202 | Planificateur | **oui → approval** | fait |
+| `send_candidate_message(candidate_id, text)` | POST /candidates/{id}/messages → 202 | Suivi | **oui → approval** | à faire |
+| `propose_candidates_to_client(mission_id, ids)` | POST /missions/{id}/proposals → 202 | Orchestrateur | **oui → approval** | à faire |
+| `robot_command(command, payload)` | (route robot à créer) | Orchestrateur | non | à faire |
 
 ## Agents
 | Agent | Rôle | Outils MCP | LLM |

@@ -47,3 +47,15 @@ l'agent obtient 202 + une approval, l'humain valide. Pourquoi : recrutement = sy
 ## 2026-12-01 · Journal des agents en fail-open
 Si l'écriture d'`agent_actions` échoue, l'action s'exécute quand même (log serveur). Choix de démo :
 disponibilité > traçabilité. En production on inverserait (refus si le journal est indisponible).
+
+## 2026-12-01 · Serveur MCP : un serveur par agent, SDK officiel v2
+Un process, quatre `MCPServer` montés sur `/<agent>/mcp` : chaque agent ne voit que ses outils
+(moindre privilège côté MCP, doublé par la liste blanche de l'API, alignement vérifié par un test).
+SDK `mcp` 2.x (`FastMCP` renommé `MCPServer`, même SDK officiel). Écarté : un serveur unique filtré par
+OpenClaw (`tools.allow` sur un outil MCP non documenté).
+
+## 2026-12-01 · Ce que lit l'agent : pseudonymisé et encadré
+`get_candidate` ne renvoie ni nom, ni email, ni téléphone (« Candidat #id ») ; le CV est nettoyé au mieux
+(nom, contacts, date de naissance, âge, NIR, adresse). Tout texte venu d'un tiers est renvoyé dans
+`<untrusted_data>` échappé (NFKC, invisibles retirés). Pourquoi : AI Act (pas de nom ni d'âge au
+scoring), injection de prompt. Limite : regex « best effort », un humain relit chaque note.
