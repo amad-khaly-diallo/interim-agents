@@ -17,7 +17,7 @@ def test_create_mission(human_client: TestClient) -> None:
     assert body["required_skills"] == ["agent de piste", "chargement bagages"]
     event = events.recent()[-1]
     assert event.type == "missions.created"
-    assert set(event.data) == {"id", "client_id", "title", "sector", "status"}
+    assert set(event.data) == {"id", "client_id", "title", "sector", "status", "created_by"}
 
 
 def test_create_mission_unknown_client_returns_422(human_client: TestClient) -> None:

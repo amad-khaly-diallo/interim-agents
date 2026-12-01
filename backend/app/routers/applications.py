@@ -20,9 +20,11 @@ DbSession = Annotated[Session, Depends(get_db)]
 NOT_FOUND = "Application not found"
 ALREADY_EXISTS = "Candidate already applied to this mission"
 HAS_INTERVIEWS = "Application has interviews: delete them first"
-AGENT_STATUS_FORBIDDEN = "Agents may only set status shortlisted or rejected"
-ACCEPT_ALONE = "Requesting 'accepted' must be the only change of the request"
-ACCEPT_PENDING = "Accepting this application is already waiting for approval"
+AGENT_STATUS_FORBIDDEN = (
+    "Agents may only set status shortlisted (accepted / rejected require approval)"
+)
+REQUEST_ALONE = "Requesting 'accepted' or 'rejected' must be the only change of the request"
+REQUEST_PENDING = "This status change is already waiting for approval"
 
 
 def _get_or_404(db: Session, application_id: int) -> Application:
@@ -82,8 +84,8 @@ def update_application(
 ):
     """Status changes follow a transition table (409 otherwise); a score needs an explanation.
 
-    `accepted` (from `interview` only): applied for a human; for an agent, 202 + pending
-    approval. Agents may otherwise only set `shortlisted` or `rejected` (403).
+    `accepted` (from `interview` only) and `rejected`: applied for a human; for an agent,
+    202 + pending approval. Agents may otherwise only set `shortlisted` (403).
     """
     try:
         approval = approvals_service.gate_application_update(db, principal, application_id, payload)
@@ -92,10 +94,10 @@ def update_application(
         return service.update(db, application_id, payload)
     except approvals_service.AgentStatusNotAllowedError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, AGENT_STATUS_FORBIDDEN) from None
-    except approvals_service.AcceptRequestNotAloneError:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ACCEPT_ALONE) from None
+    except approvals_service.StatusRequestNotAloneError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, REQUEST_ALONE) from None
     except approvals_service.DuplicatePendingApprovalError:
-        raise HTTPException(status.HTTP_409_CONFLICT, ACCEPT_PENDING) from None
+        raise HTTPException(status.HTTP_409_CONFLICT, REQUEST_PENDING) from None
     except service.ApplicationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
     except service.InvalidScoreError as exc:

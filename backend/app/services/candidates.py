@@ -10,6 +10,7 @@ from app import events
 from app.models.application import Application
 from app.models.candidate import Candidate, CandidateStatus
 from app.schemas.candidate import CandidateCreate, CandidateUpdate
+from app.services import erasure
 
 
 class CandidateNotFoundError(Exception):
@@ -115,6 +116,7 @@ def delete(db: Session, candidate_id: int) -> None:
     )
     if has_applications is not None:
         raise CandidateHasApplicationsError
+    failed_approvals = erasure.anonymize_candidate_traces(db, candidate_id)
     db.delete(candidate)
     try:
         db.commit()
@@ -126,4 +128,17 @@ def delete(db: Session, candidate_id: int) -> None:
     events.forget(
         lambda event: event.type.startswith("candidates.") and event.data.get("id") == candidate_id
     )
+    erasure.purge_events(candidate_id)
     events.publish("candidates.deleted", {"id": candidate_id})
+    for approval in failed_approvals:
+        events.publish(
+            "approvals.failed",
+            {
+                "id": approval.id,
+                "agent": approval.agent,
+                "action_type": approval.action_type,
+                "status": approval.status,
+                "summary": approval.summary,
+                "candidate_ids": [],
+            },
+        )

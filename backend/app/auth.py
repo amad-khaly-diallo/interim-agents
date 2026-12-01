@@ -23,7 +23,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app import permissions
-from app.config import AGENT_NAMES, is_unset, settings
+from app.config import AGENT_NAMES, is_strong_secret, is_unset, settings
 
 JWT_ALGORITHM = "HS256"
 JWT_ISSUER = "interim-agents"
@@ -42,6 +42,8 @@ HUMAN_ONLY = "Only a human user can do this"
 class Principal:
     kind: Literal["agent", "human"]
     name: str  # agent name, or the human's email
+    # Expiry of the dashboard JWT (humans); None for agents (static service tokens).
+    expires_at: datetime | None = None
 
     @property
     def is_agent(self) -> bool:
@@ -73,7 +75,7 @@ def agent_from_token(token: str) -> str | None:
 
 def login_enabled() -> bool:
     return bool(settings.dashboard_admin_email) and not (
-        is_unset(settings.dashboard_admin_password) or is_unset(settings.jwt_secret)
+        is_unset(settings.dashboard_admin_password) or not is_strong_secret(settings.jwt_secret)
     )
 
 
@@ -101,8 +103,8 @@ def create_access_token(email: str, *, now: datetime | None = None) -> tuple[str
     return token, int(lifetime.total_seconds())
 
 
-def human_from_token(token: str) -> str | None:
-    """Return the email of a valid dashboard JWT, or None (bad signature, expired, ...)."""
+def human_from_token(token: str) -> tuple[str, datetime] | None:
+    """Return (email, expiry) of a valid dashboard JWT, or None (bad signature, expired...)."""
     if not login_enabled():
         return None
     try:
@@ -121,7 +123,7 @@ def human_from_token(token: str) -> str | None:
         return None
     if not _same(subject, settings.dashboard_admin_email.strip().lower()):
         return None
-    return subject
+    return subject, datetime.fromtimestamp(claims["exp"], UTC)
 
 
 def bearer_token(authorization: str | None) -> str | None:
@@ -150,9 +152,10 @@ def authenticate(authorization: str | None) -> Principal | None:
     agent = agent_from_token(token)
     if agent is not None:
         return Principal(kind=AGENT, name=agent)
-    email = human_from_token(token)
-    if email is not None:
-        return Principal(kind=HUMAN, name=email)
+    human = human_from_token(token)
+    if human is not None:
+        email, expires_at = human
+        return Principal(kind=HUMAN, name=email, expires_at=expires_at)
     return None
 
 

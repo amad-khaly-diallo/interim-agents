@@ -56,6 +56,7 @@ def test_create_interview_books_slot_and_moves_application(
     ]
     assert set(events.recent()[0].data) == {
         "id",
+        "candidate_id",  # lets a GDPR erasure purge these events
         "application_id",
         "slot_id",
         "status",

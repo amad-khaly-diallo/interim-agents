@@ -47,3 +47,6 @@ class Mission(TimestampMixin, Base):
         server_default=MissionStatus.OPEN.value,
         index=True,
     )
+    # "human" or "agent:<name>", derived from the authenticated principal (never client input).
+    # A title written by an agent is never quoted in approval summaries.
+    created_by: Mapped[str] = mapped_column(String(50), default="human", server_default="human")

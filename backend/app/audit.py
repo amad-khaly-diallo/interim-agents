@@ -3,26 +3,41 @@
 A pure ASGI middleware (not `BaseHTTPMiddleware`: it would buffer streaming responses):
 1. authenticates the caller once (the result is reused by `app.auth.authorize`);
 2. for agent calls, captures the query string and JSON body (passed through untouched),
-   then the status code and JSON response;
+   then the status code and a minimal view of the JSON response;
 3. after the response, writes one `agent_actions` row in its **own** session (never the
    request's session, which may have been rolled back), then publishes `agent_actions.created`.
 
-Logged: every request authenticated as an agent, whatever its outcome (200, 202, 401...404,
-422, 500), plus rejected credentials that look like agent calls (agent `unknown`): a bearer
-token that is not a JWT, or an `X-Agent-Tool` header. Requests without any credentials, and
-expired dashboard sessions, are not agent calls and are not logged.
+What is logged:
+- every request authenticated as an agent, whatever its outcome (200, 202, 401...404, 422, 500);
+- rejected credentials that look like agent calls (a bearer token that is not a JWT, or an
+  `X-Agent-Tool` header), as agent `unknown`: method, path, status code and client IP only,
+  never a body, and at most `UNKNOWN_MAX_PER_MINUTE` rows per minute (globally) so that a
+  credential-stuffing burst cannot flood the table; beyond, a server log line only.
+Requests without any credentials, and expired dashboard sessions, are not agent calls.
 
-Never logged: the `Authorization` header (only the query and body are kept). Strings are
-cleaned like any API input (`sanitize_text`: PostgreSQL JSONB also refuses NUL characters) and
-each JSON document is truncated to `MAX_JSON_BYTES`.
+Data minimisation (GDPR):
+- the `Authorization` header is never stored, nor any body of a public route (`/auth/login`);
+- keys containing password / token / secret / authorization are masked, recursively;
+- the output of a successful GET is not stored: only the `id` of a detail, or the number of
+  items of a list (personal data stays in the business tables, where it can be erased);
+- strings are cleaned like any API input (`sanitize_text`; JSONB also refuses NUL) and each
+  JSON document is truncated to `MAX_JSON_BYTES`.
 
-A failure to write the journal is logged server-side and never breaks the API response.
+`X-Agent-Tool` and `X-Agent-Tokens` are **declarative**: sent by the MCP server, not verified.
+They help reading the journal; the trusted facts are the agent (from its token), the method,
+the path and the status code.
+
+Fail-open choice: a failure to write the journal is logged server-side and never breaks the
+API response (availability over traceability, acceptable for a demo). A stricter deployment
+would refuse the agent call (fail-closed) or write the journal in the request transaction.
 """
 
 import json
 import logging
 import re
+import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
@@ -33,7 +48,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app import auth, events
+from app import auth, events, permissions
 from app.db import get_db
 from app.models.agent_action import AgentAction, AgentActionStatus
 from app.schemas.common import sanitize_text
@@ -43,20 +58,35 @@ logger = logging.getLogger(__name__)
 MAX_JSON_BYTES = 10_000
 # Bodies are captured up to this size (then marked truncated); requests themselves are untouched.
 MAX_CAPTURE_BYTES = 64_000
+# Successful GET: only the beginning is kept, to read the `id` of a detail response.
+GET_HEAD_BYTES = 256
 UNKNOWN_AGENT = "unknown"
+UNKNOWN_MAX_PER_MINUTE = 30
 STATE_APPROVAL_ID = "approval_id"
 TOOL_HEADER = "x-agent-tool"
 TOKENS_HEADER = "x-agent-tokens"
 TOOL_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
+ID_RE = re.compile(rb'^\s*\{\s*"id"\s*:\s*(\d+)')
 MAX_TOKENS = 100_000_000
 PATH_MAX_LENGTH = 500
+MASK = "[masqué]"
+SENSITIVE_KEY_PARTS = ("password", "token", "secret", "authorization")
+
+
+def _is_sensitive_key(key: str) -> bool:
+    lowered = key.lower()
+    return any(part in lowered for part in SENSITIVE_KEY_PARTS)
 
 
 def _clean(value: Any) -> Any:
+    """Sanitize strings and mask sensitive keys, recursively."""
     if isinstance(value, str):
         return sanitize_text(value)
     if isinstance(value, dict):
-        return {sanitize_text(str(k)): _clean(v) for k, v in value.items()}
+        return {
+            sanitize_text(str(k)): MASK if _is_sensitive_key(str(k)) else _clean(v)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [_clean(v) for v in value]
     return value
@@ -110,6 +140,77 @@ def _is_agent_attempt(headers: dict[str, str]) -> bool:
     return token is not None and not auth.looks_like_jwt(token)
 
 
+class TopLevelJsonCounter:
+    """Counts the items of a top-level JSON array while it streams, without buffering it."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.in_string = False
+        self.escaped = False
+        self.is_array: bool | None = None
+        self.commas = 0
+        self.has_item = False
+
+    def feed(self, chunk: bytes) -> None:
+        for byte in chunk:
+            char = chr(byte)
+            if self.in_string:
+                if self.escaped:
+                    self.escaped = False
+                elif char == "\\":
+                    self.escaped = True
+                elif char == '"':
+                    self.in_string = False
+                continue
+            if char.isspace():
+                continue
+            if self.is_array is None:
+                self.is_array = char == "["
+            if self.depth == 1 and char not in ",]":
+                self.has_item = True
+            if char == '"':
+                self.in_string = True
+            elif char in "[{":
+                self.depth += 1
+            elif char in "]}":
+                self.depth -= 1
+            elif char == "," and self.depth == 1:
+                self.commas += 1
+
+    @property
+    def count(self) -> int | None:
+        if not self.is_array:
+            return None
+        return self.commas + 1 if self.has_item else 0
+
+
+class _WindowLimiter:
+    """At most `limit` events per sliding `window` seconds (thread-safe)."""
+
+    def __init__(self, limit: int, window: float = 60.0) -> None:
+        self.limit = limit
+        self.window = window
+        self._times: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def allow(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            while self._times and self._times[0] <= now - self.window:
+                self._times.popleft()
+            if len(self._times) >= self.limit:
+                return False
+            self._times.append(now)
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._times.clear()
+
+
+unknown_limiter = _WindowLimiter(UNKNOWN_MAX_PER_MINUTE)
+
+
 SessionContext = Callable[[], AbstractContextManager[Session]]
 
 
@@ -143,15 +244,20 @@ class AgentAuditMiddleware:
             await self.app(scope, receive, send)  # humans: no capture, streaming untouched
             return
 
+        method = scope["method"]
+        # Public routes have no path parameter: the raw path is their template.
+        capture = not permissions.is_public(method, scope["path"])
+        is_get = method == "GET"
         request_body = bytearray()
         request_complete = True
         response_body = bytearray()
+        counter = TopLevelJsonCounter()
         response: dict[str, Any] = {"status": 500, "json": False, "complete": True}
 
         async def receive_wrapper() -> Message:
             nonlocal request_complete
             message = await receive()
-            if message["type"] == "http.request":
+            if capture and message["type"] == "http.request":
                 chunk = message.get("body", b"")
                 room = MAX_CAPTURE_BYTES - len(request_body)
                 if len(chunk) > room:
@@ -164,9 +270,12 @@ class AgentAuditMiddleware:
                 response["status"] = message["status"]
                 content_type = dict(message.get("headers", [])).get(b"content-type", b"")
                 response["json"] = content_type.startswith(b"application/json")
-            elif message["type"] == "http.response.body" and response["json"]:
+            elif message["type"] == "http.response.body" and response["json"] and capture:
                 chunk = message.get("body", b"")
-                room = MAX_CAPTURE_BYTES - len(response_body)
+                if is_get:
+                    counter.feed(chunk)
+                limit = GET_HEAD_BYTES if is_get and response["status"] < 400 else MAX_CAPTURE_BYTES
+                room = limit - len(response_body)
                 if len(chunk) > room:
                     response["complete"] = False
                 response_body.extend(chunk[: max(room, 0)])
@@ -178,12 +287,12 @@ class AgentAuditMiddleware:
         finally:
             duration_ms = int((time.perf_counter() - start) * 1000)
             status_code = response["status"]
-            if principal is not None or (status_code == 401 and _is_agent_attempt(headers)):
+            action: AgentAction | None = None
+            if principal is not None:
                 route = scope.get("route")
                 template = getattr(route, "path", None) or scope["path"]
-                method = scope["method"]
                 action = AgentAction(
-                    agent=principal.name if principal else UNKNOWN_AGENT,
+                    agent=principal.name,
                     tool=_tool_name(headers, method, template),
                     method=method,
                     path=scope["path"][:PATH_MAX_LENGTH],
@@ -192,19 +301,60 @@ class AgentAuditMiddleware:
                             "query": _query(scope),
                             "body": _parse_body(bytes(request_body), request_complete),
                         }
-                    ),
-                    output_json=bounded_json(
-                        _parse_body(bytes(response_body), response["complete"])
                     )
-                    if response["json"]
-                    else None,
+                    if capture
+                    else {"_omitted": "public route"},
+                    output_json=self._output(
+                        response, bytes(response_body), counter, is_get, capture
+                    ),
                     status_code=status_code,
                     status=_status(status_code, state.get(STATE_APPROVAL_ID)).value,
                     duration_ms=duration_ms,
                     tokens=_tokens(headers),
                     approval_id=state.get(STATE_APPROVAL_ID),
                 )
+            elif status_code == 401 and _is_agent_attempt(headers):
+                client = scope.get("client")
+                if unknown_limiter.allow():
+                    action = AgentAction(
+                        agent=UNKNOWN_AGENT,
+                        tool=f"{method} {scope['path']}"[:200],
+                        method=method,
+                        path=scope["path"][:PATH_MAX_LENGTH],
+                        input_json={"client_ip": client[0] if client else None},
+                        output_json=None,
+                        status_code=status_code,
+                        status=AgentActionStatus.ERROR.value,
+                        duration_ms=duration_ms,
+                        tokens=None,
+                        approval_id=None,
+                    )
+                else:
+                    logger.warning(
+                        "Rejected agent credential (journal capped): %s %s from %s",
+                        method,
+                        scope["path"][:PATH_MAX_LENGTH],
+                        client[0] if client else "?",
+                    )
+            if action is not None:
                 await run_in_threadpool(self._write, action)
+
+    @staticmethod
+    def _output(
+        response: dict[str, Any],
+        body: bytes,
+        counter: TopLevelJsonCounter,
+        is_get: bool,
+        capture: bool,
+    ) -> Any:
+        if not response["json"] or not capture:
+            return None
+        if is_get and response["status"] < 400:
+            if counter.is_array:
+                return {"count": counter.count}
+            match = ID_RE.match(body)
+            return {"id": int(match.group(1))} if match else None
+        return bounded_json(_parse_body(body, response["complete"]))
 
     def _write(self, action: AgentAction) -> None:
         try:
@@ -212,7 +362,7 @@ class AgentAuditMiddleware:
                 db.add(action)
                 db.commit()
                 db.refresh(action)
-        except Exception:  # the journal must never break the API response
+        except Exception:  # fail-open: the journal must never break the API response
             logger.exception("Could not write agent_actions row (agent=%s)", action.agent)
             return
         events.publish(

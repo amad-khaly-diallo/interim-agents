@@ -16,22 +16,28 @@ and a `ReadableStream` (never put the token in the URL: it would end up in serve
 
 If the client is too slow and its queue overflows, the stream ends: the client reconnects with
 `Last-Event-ID` and catches up from the history.
+
+The stream closes when the dashboard JWT expires (after an `auth.expired` event): the client
+must log in again and reconnect. At most `events.MAX_SUBSCRIBERS` streams at once (503 beyond).
 """
 
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from app import events
-from app.auth import require_human
+from app.auth import HumanPrincipal, require_human
 
 router = APIRouter(prefix="/events", tags=["events"], dependencies=[Depends(require_human)])
 
 HEARTBEAT_SECONDS = 15.0
+TOO_MANY_STREAMS = "Too many open event streams: retry later"
+EXPIRED_EVENT = 'event: auth.expired\ndata: {"type":"auth.expired"}\n\n'
 # Tests only: end the stream after this many events (None = endless, the production value).
 STREAM_MAX_EVENTS: int | None = None
 
@@ -58,8 +64,11 @@ async def event_stream(
     *,
     heartbeat_seconds: float = HEARTBEAT_SECONDS,
     max_events: int | None = None,
+    expires_at: datetime | None = None,
 ) -> AsyncIterator[str]:
     """Replay the history after `last_event_id`, then live events, with heartbeats.
+
+    Ends at `expires_at` (dashboard JWT expiry) with an `auth.expired` event.
 
     The caller subscribes *before* calling this so no event can fall between the replay and
     the live part; duplicates (in both) are skipped by id.
@@ -75,10 +84,18 @@ async def event_stream(
                 if max_events is not None and sent >= max_events:
                     return
         while not subscription.overflowed:
+            timeout = heartbeat_seconds
+            if expires_at is not None:
+                remaining = (expires_at - datetime.now(UTC)).total_seconds()
+                if remaining <= 0:
+                    yield EXPIRED_EVENT
+                    return
+                timeout = min(timeout, remaining)
             try:
-                event = await asyncio.wait_for(subscription.queue.get(), heartbeat_seconds)
+                event = await asyncio.wait_for(subscription.queue.get(), timeout)
             except TimeoutError:
-                yield ": heartbeat\n\n"
+                if expires_at is None or datetime.now(UTC) < expires_at:
+                    yield ": heartbeat\n\n"
                 continue
             if event.id <= last_sent:
                 continue
@@ -92,12 +109,19 @@ async def event_stream(
 
 @router.get("/stream", response_class=StreamingResponse)
 async def stream_events(
+    principal: HumanPrincipal,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
     """Server-Sent Events. Use `fetch()` with the `Authorization` header (not `EventSource`)."""
-    subscription = events.subscribe()
+    try:
+        subscription = events.subscribe()
+    except events.TooManySubscribersError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, TOO_MANY_STREAMS) from None
     generator = event_stream(
-        subscription, parse_last_event_id(last_event_id), max_events=STREAM_MAX_EVENTS
+        subscription,
+        parse_last_event_id(last_event_id),
+        max_events=STREAM_MAX_EVENTS,
+        expires_at=principal.expires_at,
     )
     return StreamingResponse(
         generator,

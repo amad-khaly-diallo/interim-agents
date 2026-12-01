@@ -75,9 +75,13 @@ def test_approval_fails_if_candidate_erased_meanwhile(
         f"/candidates/{candidate['id']}/messages", json={"text": TEXT}
     )
     assert human_client.delete(f"/candidates/{candidate['id']}").status_code == 204
+    # The erasure already closed the pending approval (it could only fail).
+    approval = human_client.get(f"/approvals/{response.json()['approval_id']}").json()
+    assert approval["status"] == "failed"
+    assert approval["result_json"] == {"error": "Candidate erased"}
     decision = human_client.post(f"/approvals/{response.json()['approval_id']}/approve")
     assert decision.status_code == 409
-    assert decision.json() == {"detail": "Approval failed: Candidate no longer exists"}
+    assert decision.json() == {"detail": "Approval already decided"}
 
 
 @pytest.mark.parametrize(
@@ -126,3 +130,35 @@ def test_followup_reads_messages(human_client: TestClient, agent_client: AgentCl
     path = f"/candidates/{application['candidate_id']}/messages"
     human_client.post(path, json={"text": TEXT})
     assert len(agent_client("followup").get(path).json()) == 1
+
+
+def test_identical_pending_message_returns_409(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    candidate = make_candidate(human_client)
+    path = f"/candidates/{candidate['id']}/messages"
+    assert agent_client("followup").post(path, json={"text": TEXT}).status_code == 202
+    duplicate = agent_client("followup").post(path, json={"text": TEXT})
+    assert duplicate.status_code == 409
+    assert "already waiting" in duplicate.json()["detail"]
+
+
+def test_at_most_three_pending_messages_per_candidate(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    candidate = make_candidate(human_client)
+    other = make_candidate(human_client)
+    path = f"/candidates/{candidate['id']}/messages"
+    followup = agent_client("followup")
+    for n in range(3):
+        assert followup.post(path, json={"text": f"Relance {n}"}).status_code == 202
+    fourth = followup.post(path, json={"text": "Relance 4"})
+    assert fourth.status_code == 409
+    assert fourth.json() == {"detail": "3 messages to this candidate already wait for approval"}
+    # Per candidate: another candidate is not affected.
+    other_path = f"/candidates/{other['id']}/messages"
+    assert followup.post(other_path, json={"text": "Relance"}).status_code == 202
+    # Deciding one frees a place.
+    first = human_client.get("/approvals?action_type=send_candidate_message").json()[-1]
+    human_client.post(f"/approvals/{first['id']}/reject")
+    assert followup.post(path, json={"text": "Relance 4"}).status_code == 202

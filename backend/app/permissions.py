@@ -11,7 +11,7 @@ Invariants checked by `tests/test_permissions.py`:
 - every listed pair is a real route of the application.
 
 Some routes also behave differently for agents (see `app.services.approvals`): booking an
-interview, messaging a candidate, proposing candidates to a client and accepting an
+interview, messaging a candidate, proposing candidates to a client, accepting or rejecting an
 application create a pending approval (202) instead of acting.
 """
 
@@ -43,12 +43,13 @@ AGENT_PERMISSIONS: dict[str, frozenset[Rule]] = {
         ("POST", "/missions"),
         ("POST", "/missions/{mission_id}/proposals"),  # -> approval
     },
-    # Searches and scores candidates (score + explanation, shortlisted / rejected).
+    # Searches and scores candidates (score + explanation, shortlists; recommends rejections).
     "recruiter": _ME
     | _read("candidates", "missions", "applications")
     | {
         ("POST", "/applications"),
-        ("PATCH", "/applications/{application_id}"),  # 'accepted' -> approval
+        # score + 'shortlisted' direct; 'accepted' / 'rejected' -> approval
+        ("PATCH", "/applications/{application_id}"),
     },
     # Finds free slots and asks to book interviews.
     "scheduler": _ME
@@ -63,8 +64,10 @@ AGENT_PERMISSIONS: dict[str, frozenset[Rule]] = {
     },
 }
 
-# PATCH /applications: statuses an agent may set directly. `accepted` becomes an approval.
-AGENT_SETTABLE_APPLICATION_STATUSES = frozenset({"shortlisted", "rejected"})
+# PATCH /applications: statuses an agent may set directly. `accepted` and `rejected` decide
+# about a person: an agent's request becomes an approval (`accept_application` /
+# `reject_application`). Any other status is refused (403).
+AGENT_SETTABLE_APPLICATION_STATUSES = frozenset({"shortlisted"})
 
 
 def is_public(method: str, template: str) -> bool:

@@ -36,6 +36,7 @@ def _event_payload(mission: Mission) -> dict[str, Any]:
         "title": mission.title,
         "sector": mission.sector,
         "status": mission.status,
+        "created_by": mission.created_by,
     }
 
 
@@ -71,12 +72,13 @@ def get(db: Session, mission_id: int) -> Mission:
     return mission
 
 
-def create(db: Session, data: MissionCreate) -> Mission:
+def create(db: Session, data: MissionCreate, *, created_by: str) -> Mission:
+    """`created_by` comes from the authenticated principal (`human` or `agent:<name>`)."""
     _ensure_client(db, data.client_id)
     values = data.model_dump()
     values["sector"] = data.sector.value
     values["status"] = data.status.value
-    mission = Mission(**values)
+    mission = Mission(**values, created_by=created_by)
     db.add(mission)
     try:
         db.commit()

@@ -76,9 +76,12 @@ class InterviewConflictError(Exception):
     """Any other integrity conflict (-> 409, generic message)."""
 
 
-def _event_payload(interview: Interview) -> dict[str, Any]:
+def _event_payload(db: Session, interview: Interview) -> dict[str, Any]:
+    """Includes the candidate id so that a GDPR erasure can purge these events."""
+    application = db.get(Application, interview.application_id)
     return {
         "id": interview.id,
+        "candidate_id": application.candidate_id if application else None,
         "application_id": interview.application_id,
         "slot_id": interview.slot_id,
         "status": interview.status,
@@ -209,7 +212,7 @@ def create(db: Session, data: InterviewCreate, *, booked_via: BookedVia) -> Inte
     for obj in (interview, slot, application):
         db.refresh(obj)
 
-    events.publish("interviews.created", _event_payload(interview))
+    events.publish("interviews.created", _event_payload(db, interview))
     _publish_side_effects(slot, application)
     return interview
 
@@ -232,7 +235,9 @@ def update(db: Session, interview_id: int, data: InterviewUpdate) -> Interview:
 
     _commit(db)
     db.refresh(interview)
-    events.publish("interviews.updated", {**_event_payload(interview), "changed": sorted(changes)})
+    events.publish(
+        "interviews.updated", {**_event_payload(db, interview), "changed": sorted(changes)}
+    )
     for obj in (slot, application):
         if obj is not None:
             db.refresh(obj)

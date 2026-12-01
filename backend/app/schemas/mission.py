@@ -76,6 +76,7 @@ class MissionRead(BaseModel):
     positions: int
     required_skills: list[str]
     status: MissionStatus
+    created_by: str
     created_at: datetime
     updated_at: datetime
 

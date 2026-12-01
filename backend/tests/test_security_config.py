@@ -73,15 +73,34 @@ def test_production_rejects_weak_admin_password(password: str) -> None:
         Settings(**SAFE_PROD, dashboard_admin_password=password)
 
 
-def test_placeholder_agent_tokens_are_disabled_in_development() -> None:
-    settings = Settings(
-        app_env="development",
-        agent_token_orchestrator="change-me",
-        agent_token_recruiter="",
-        agent_token_scheduler="dev-token",
-        _env_file=None,
-    )
-    assert settings.agent_tokens() == {"scheduler": "dev-token"}
+def test_weak_secrets_are_disabled_in_development_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("WARNING", logger="app.config"):
+        settings = Settings(
+            app_env="development",
+            jwt_secret="short-dev-secret",
+            agent_token_orchestrator="change-me",
+            agent_token_recruiter="",
+            agent_token_scheduler="dev-token",  # set but < 32 chars: disabled
+            agent_token_followup="f" * 32,
+            _env_file=None,
+        )
+    assert settings.agent_tokens() == {"followup": "f" * 32}
+    warned = caplog.text
+    assert "JWT_SECRET" in warned and "AGENT_TOKEN_SCHEDULER" in warned
+    assert "AGENT_TOKEN_RECRUITER" not in warned  # empty = deliberately disabled, no warning
+    assert "short-dev-secret" not in warned and "dev-token" not in warned  # values never logged
+
+
+def test_short_jwt_secret_disables_login_in_development(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import auth
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "jwt_secret", "s" * 31)
+    assert auth.login_enabled() is False
+    monkeypatch.setattr(settings, "jwt_secret", "s" * 32)
+    assert auth.login_enabled() is True
 
 
 @pytest.fixture(scope="module")

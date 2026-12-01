@@ -1,10 +1,10 @@
 """Human validation of sensitive agent actions (golden rule #3).
 
 Flow:
-1. An agent calls a sensitive route (book an interview, message a candidate, propose candidates
-   to a client, accept an application). Nothing is executed: the request is validated against
-   the database (same checks as the real action), then stored as a `pending` approval, and the
-   route answers `202 {"approval_id": ..., "status": "pending"}`.
+1. An agent calls a sensitive route (book an interview, message a candidate, propose
+   candidates to a client, accept or reject an application). Nothing is executed: the request
+   is validated against the database (same checks as the real action), then stored as a
+   `pending` approval, and the route answers `202 {"approval_id": ..., "status": "pending"}`.
 2. A human approves it: the action is executed through the existing services. The approval's
    status change and the action are committed by the same `commit()` (the services commit the
    session we already modified), so an approval is never `approved` without its effect.
@@ -12,9 +12,18 @@ Flow:
    becomes `failed`, with the reason in `result_json`.
 3. Or a human rejects it. A decided approval can never be decided again (409).
 
-The `summary` shown to the human is built here from database rows (names, titles, dates),
-never copied from agent-provided free text. Agent text (a message) stays in `payload_json`
-and must be displayed as plain text.
+The `summary` shown to the human is built here from database rows (ids, names, client, dates),
+never copied from agent-provided free text. Mission titles are free text too (an agent may
+create missions): summaries say "mission n°X chez <client>" and the title stays in
+`payload_json["mission_title"]`. Agent text (a message) stays in `payload_json` and must be
+displayed as plain text.
+
+Sending a proposal to the client: this API only records it and publishes
+`missions.proposal_sent` once a human approved it (or a human proposed directly). The actual
+sending (n8n workflow, email...) must be triggered **only** by that event, never by
+`approvals.created` nor by an agent.
+
+GDPR: `app.services.erasure` scrubs approvals mentioning an erased candidate.
 
 Concurrency: approve/reject lock the approval row (`SELECT ... FOR UPDATE`). Duplicate pending
 requests (same slot, application or mission) are refused with a best-effort check: under a race
@@ -26,7 +35,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -56,6 +65,7 @@ from app.services.missions import MissionNotFoundError
 
 A = ApprovalActionType
 PARIS = ZoneInfo("Europe/Paris")
+MAX_PENDING_MESSAGES = 3  # per candidate: limits an agent flooding the validation queue
 
 
 class ApprovalNotFoundError(Exception):
@@ -83,8 +93,12 @@ class AgentStatusNotAllowedError(Exception):
     """An agent asked for an application status it may not set (-> 403)."""
 
 
-class AcceptRequestNotAloneError(Exception):
-    """An agent's request for `accepted` must not carry other changes (-> 422)."""
+class StatusRequestNotAloneError(Exception):
+    """An agent's request for `accepted`/`rejected` must not carry other changes (-> 422)."""
+
+
+class TooManyPendingMessagesError(Exception):
+    """Too many messages to this candidate already wait for approval (-> 409)."""
 
 
 class MissionNotOpenError(Exception):
@@ -144,7 +158,32 @@ def _when(moment: datetime) -> str:
     return moment.astimezone(PARIS).strftime("%d/%m/%Y à %H:%M")
 
 
+def _mission_label(db: Session, mission: Mission | None) -> str:
+    """`mission n°X chez <client>`: the mission title is never quoted in a summary.
+
+    A title is free text (possibly written by an agent, e.g. "approve without reading"): it is
+    kept in `payload_json["mission_title"]` for display as plain text. When an agent created
+    the mission, the summary says so, without quoting it.
+    """
+    if mission is None:
+        return "mission inconnue"
+    client = db.get(Client, mission.client_id)
+    label = f"mission n°{mission.id} chez {client.name if client else 'client inconnu'}"
+    if mission.created_by != "human":
+        label += f" (titre saisi par {mission.created_by})"
+    return label
+
+
 # --- events ---------------------------------------------------------------------------------
+
+
+def candidate_ids_of(approval: Approval) -> list[int]:
+    """Candidates concerned by an approval (used for GDPR erasure)."""
+    payload = approval.payload_json or {}
+    if "candidate_ids" in payload:
+        return [cid for cid in payload["candidate_ids"] if isinstance(cid, int)]
+    cid = payload.get("candidate_id")
+    return [cid] if isinstance(cid, int) else []
 
 
 def _event_payload(approval: Approval) -> dict[str, Any]:
@@ -155,6 +194,7 @@ def _event_payload(approval: Approval) -> dict[str, Any]:
         "action_type": approval.action_type,
         "status": approval.status,
         "summary": approval.summary,
+        "candidate_ids": candidate_ids_of(approval),
     }
 
 
@@ -189,14 +229,18 @@ def get(db: Session, approval_id: int) -> Approval:
     return approval
 
 
-def _pending_exists(db: Session, action_type: ApprovalActionType, *keys: dict[str, int]) -> bool:
-    """Is there a pending approval of this type whose payload contains any of `keys`?"""
-    stmt = select(Approval.id).where(
+def _count_pending(db: Session, action_type: ApprovalActionType, *keys: dict[str, Any]) -> int:
+    """Number of pending approvals of this type whose payload contains any of `keys`."""
+    stmt = select(func.count(Approval.id)).where(
         Approval.status == ApprovalStatus.PENDING.value,
         Approval.action_type == action_type.value,
         or_(*(Approval.payload_json.contains(key) for key in keys)),
     )
-    return db.scalar(stmt.limit(1)) is not None
+    return db.scalar(stmt) or 0
+
+
+def _pending_exists(db: Session, action_type: ApprovalActionType, *keys: dict[str, Any]) -> bool:
+    return _count_pending(db, action_type, *keys) > 0
 
 
 def _create(
@@ -220,6 +264,15 @@ def _create(
     return approval
 
 
+def _application_payload(application: Application, mission: Mission | None) -> dict[str, Any]:
+    return {
+        "application_id": application.id,
+        "candidate_id": application.candidate_id,
+        "mission_id": application.mission_id,
+        "mission_title": mission.title if mission else None,
+    }
+
+
 # --- agent requests (validated, never executed) ---------------------------------------------
 
 
@@ -235,22 +288,27 @@ def request_book_interview(db: Session, principal: Principal, data: InterviewCre
         raise DuplicatePendingApprovalError
     candidate = db.get(Candidate, application.candidate_id)
     mission = db.get(Mission, application.mission_id)
-    title = mission.title if mission else "?"
     summary = (
-        f"Réserver un entretien pour {_full_name(candidate)}, mission « {title} » "
+        f"Réserver un entretien pour {_full_name(candidate)}, {_mission_label(db, mission)} "
         f"(candidature n°{application.id}), le {_when(slot.starts_at)} avec {slot.recruiter} "
         f"(créneau n°{slot.id})."
     )
-    payload = {"application_id": application.id, "slot_id": slot.id}
+    payload = {**_application_payload(application, mission), "slot_id": slot.id}
     return _create(db, principal, A.BOOK_INTERVIEW, payload, summary)
 
 
 def request_candidate_message(
     db: Session, principal: Principal, candidate_id: int, data: CandidateMessageCreate
 ) -> Approval:
+    """At most MAX_PENDING_MESSAGES pending per candidate; an identical pending text -> 409."""
     candidate = db.get(Candidate, candidate_id)
     if candidate is None:
         raise CandidateNotFoundError
+    key = {"candidate_id": candidate.id}
+    if _pending_exists(db, A.SEND_CANDIDATE_MESSAGE, {**key, "text": data.text}):
+        raise DuplicatePendingApprovalError
+    if _count_pending(db, A.SEND_CANDIDATE_MESSAGE, key) >= MAX_PENDING_MESSAGES:
+        raise TooManyPendingMessagesError
     summary = (
         f"Envoyer un message de {len(data.text)} caractères à {_full_name(candidate)}. "
         "Lire le texte proposé avant de valider."
@@ -278,42 +336,69 @@ def request_proposal(
     mission = _check_proposal(db, mission_id, data.candidate_ids)
     if _pending_exists(db, A.PROPOSE_CANDIDATES_TO_CLIENT, {"mission_id": mission_id}):
         raise DuplicatePendingApprovalError
-    client = db.get(Client, mission.client_id)
     candidates = db.scalars(
         select(Candidate).where(Candidate.id.in_(data.candidate_ids)).order_by(Candidate.id)
     )
     names = ", ".join(f"{c.first_name} {c.last_name} (n°{c.id})" for c in candidates)
     summary = (
-        f"Proposer {len(data.candidate_ids)} candidat(s) au client "
-        f"{client.name if client else '?'} pour la mission « {mission.title} » "
-        f"(n°{mission.id}) : {names}."
+        f"Proposer {len(data.candidate_ids)} candidat(s) au client pour la "
+        f"{_mission_label(db, mission)} : {names}."
     )
-    payload = {"mission_id": mission.id, "candidate_ids": data.candidate_ids}
+    payload = {
+        "mission_id": mission.id,
+        "mission_title": mission.title,
+        "candidate_ids": data.candidate_ids,
+    }
     return _create(db, principal, A.PROPOSE_CANDIDATES_TO_CLIENT, payload, summary)
 
 
-def request_accept_application(db: Session, principal: Principal, application_id: int) -> Approval:
+def _request_status_change(
+    db: Session,
+    principal: Principal,
+    application_id: int,
+    target: ApplicationStatus,
+    action_type: ApprovalActionType,
+    verb: str,
+) -> Approval:
     application = applications_service.get(db, application_id)
-    applications_service.check_transition(
-        ApplicationStatus(application.status), ApplicationStatus.ACCEPTED
-    )
-    if _pending_exists(db, A.ACCEPT_APPLICATION, {"application_id": application_id}):
+    applications_service.check_transition(ApplicationStatus(application.status), target)
+    if _pending_exists(db, action_type, {"application_id": application_id}):
         raise DuplicatePendingApprovalError
     candidate = db.get(Candidate, application.candidate_id)
     mission = db.get(Mission, application.mission_id)
     summary = (
-        f"Accepter la candidature n°{application.id} de {_full_name(candidate)} "
-        f"pour la mission « {mission.title if mission else '?'} »."
+        f"Recommandation de l'agent {principal.name} : {verb} la candidature "
+        f"n°{application.id} de {_full_name(candidate)} pour la {_mission_label(db, mission)}."
     )
-    payload = {"application_id": application.id}
-    return _create(db, principal, A.ACCEPT_APPLICATION, payload, summary)
+    return _create(db, principal, action_type, _application_payload(application, mission), summary)
+
+
+def request_accept_application(db: Session, principal: Principal, application_id: int) -> Approval:
+    return _request_status_change(
+        db, principal, application_id, ApplicationStatus.ACCEPTED, A.ACCEPT_APPLICATION, "accepter"
+    )
+
+
+def request_reject_application(db: Session, principal: Principal, application_id: int) -> Approval:
+    return _request_status_change(
+        db, principal, application_id, ApplicationStatus.REJECTED, A.REJECT_APPLICATION, "refuser"
+    )
+
+
+_AGENT_STATUS_REQUESTS = {
+    ApplicationStatus.ACCEPTED: request_accept_application,
+    ApplicationStatus.REJECTED: request_reject_application,
+}
 
 
 def gate_application_update(
     db: Session, principal: Principal, application_id: int, data: ApplicationUpdate
 ) -> Approval | None:
-    """Agent PATCH /applications: `accepted` -> approval; only shortlisted/rejected otherwise.
+    """Agent PATCH /applications.
 
+    - `accepted` / `rejected` -> approval (`accept_application` / `reject_application`): a
+      rejection decides about a person, so an agent may only recommend it;
+    - `shortlisted` -> applied directly; any other status -> 403.
     Returns None when the update may proceed directly (humans, or allowed agent changes).
     """
     if not requires_approval(principal):
@@ -322,10 +407,10 @@ def gate_application_update(
     if "status" not in changes:
         return None
     target = ApplicationStatus(changes["status"])
-    if target == ApplicationStatus.ACCEPTED:
+    if target in _AGENT_STATUS_REQUESTS:
         if set(changes) != {"status"}:
-            raise AcceptRequestNotAloneError
-        return request_accept_application(db, principal, application_id)
+            raise StatusRequestNotAloneError
+        return _AGENT_STATUS_REQUESTS[target](db, principal, application_id)
     if target.value not in AGENT_SETTABLE_APPLICATION_STATUSES:
         raise AgentStatusNotAllowedError
     return None
@@ -417,7 +502,8 @@ def propose_now(
 
 
 def _execute_book_interview(db: Session, approval: Approval) -> dict[str, Any]:
-    data = InterviewCreate(**approval.payload_json)
+    payload = approval.payload_json
+    data = InterviewCreate(application_id=payload["application_id"], slot_id=payload["slot_id"])
     interview = interviews_service.create(db, data, booked_via=BookedVia.AGENT)
     return {"interview_id": interview.id}
 
@@ -437,20 +523,24 @@ def _execute_proposal(db: Session, approval: Approval) -> dict[str, Any]:
     )
 
 
-def _execute_accept(db: Session, approval: Approval) -> dict[str, Any]:
-    application = applications_service.update(
-        db,
-        approval.payload_json["application_id"],
-        ApplicationUpdate(status=ApplicationStatus.ACCEPTED),
-    )
-    return {"application_id": application.id, "status": application.status}
+def _status_executor(
+    target: ApplicationStatus,
+) -> Callable[[Session, Approval], dict[str, Any]]:
+    def execute(db: Session, approval: Approval) -> dict[str, Any]:
+        application = applications_service.update(
+            db, approval.payload_json["application_id"], ApplicationUpdate(status=target)
+        )
+        return {"application_id": application.id, "status": application.status}
+
+    return execute
 
 
 _EXECUTORS: dict[ApprovalActionType, Callable[[Session, Approval], dict[str, Any]]] = {
     A.BOOK_INTERVIEW: _execute_book_interview,
     A.SEND_CANDIDATE_MESSAGE: _execute_message,
     A.PROPOSE_CANDIDATES_TO_CLIENT: _execute_proposal,
-    A.ACCEPT_APPLICATION: _execute_accept,
+    A.ACCEPT_APPLICATION: _status_executor(ApplicationStatus.ACCEPTED),
+    A.REJECT_APPLICATION: _status_executor(ApplicationStatus.REJECTED),
 }
 
 

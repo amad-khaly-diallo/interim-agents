@@ -21,19 +21,23 @@
 
 ## En cours
 - (rien)
+- 2026-12-01 : auth (token Bearer par agent, login dashboard JWT, limiteur 5 échecs/15 min, secrets ≥ 32
+  caractères), liste blanche de routes par agent (`app/permissions.py`), journal `agent_actions` (middleware
+  ASGI, secrets masqués, GET réduits à id/count), `approvals` (book_interview, send_candidate_message,
+  propose_candidates_to_client, accept_application, reject_application → 202 puis validation humaine),
+  résumés générés côté serveur, effacement RGPD en cascade (`services/erasure.py`), SSE `/events/stream`
+  authentifié (fermé à l'expiration du JWT, 20 abonnés max). 600 tests.
 
 ## Prochaines étapes
-1. Auth : token de service par agent (Bearer) + login dashboard ; `created_by`/`booked_via` déduits de
-   l'identité, plus fournis par le client ; liste blanche de routes par agent (aucun DELETE pour un agent).
-2. `agent_actions` (journal de chaque appel d'agent) + `approvals` : `POST /interviews` par un agent → 202 +
-   approval ; `accepted` via approval ; validation humaine qui exécute l'action.
-3. SSE `GET /events/stream` authentifié (attention : `asyncio.Queue` non thread-safe depuis les routes
-   sync → `loop.call_soon_threadsafe`).
-4. Serveur MCP : `search_candidates`, `get_candidate`, `list_open_missions` ; champs candidats et
+0. **Utilisateur** : remplir dans `.env` `DASHBOARD_ADMIN_PASSWORD`, `JWT_SECRET` et les 4 `AGENT_TOKEN_*`
+   (≥ 32 caractères, valeurs toutes différentes) — sinon login et agents restent désactivés.
+1. Serveur MCP : `search_candidates`, `get_candidate`, `list_open_missions`, `score_application`,
+   `list_free_slots`, `book_interview`… ; en-têtes `Authorization` + `X-Agent-Tool` ; champs candidats et
    `score_explanation` renvoyés entre délimiteurs « donnée non fiable » ; CV anonymisé au scoring.
-5. OpenClaw (voir `docs/research/openclaw.md`) : délégation native, MCP streamable-http, Telegram allowlist.
-6. Frontend : dashboard (texte brut pour score_explanation, jamais de Markdown/HTML), puis portail candidat.
-7. Multi-agents, n8n, deux LLM. 8. Robot, déploiement VPS, vidéo, README final.
+2. OpenClaw (voir `docs/research/openclaw.md`) : délégation native, MCP streamable-http, Telegram allowlist.
+3. Frontend : dashboard (SSE via fetch streaming, texte brut partout, file des validations), puis portail.
+4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
+5. Multi-agents, deux LLM, robot, déploiement VPS (uvicorn `--proxy-headers`, `APP_ENV=production`), vidéo.
 
 ## Points en suspens
 - Effacement RGPD d'un candidat : service en cascade (entretiens, candidatures, événements) à écrire.

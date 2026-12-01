@@ -18,6 +18,10 @@ router = APIRouter(prefix="/candidates", tags=["candidate-messages"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 CANDIDATE_NOT_FOUND = "Candidate not found"
+DUPLICATE_MESSAGE = "The same message to this candidate is already waiting for approval"
+TOO_MANY_PENDING = (
+    f"{approvals_service.MAX_PENDING_MESSAGES} messages to this candidate already wait for approval"
+)
 
 
 @router.get("/{candidate_id}/messages", response_model=list[CandidateMessageRead])
@@ -47,7 +51,10 @@ def send_candidate_message(
     principal: CurrentPrincipal,
     request: Request,
 ):
-    """Human: the message is sent (stored, demo). Agent: 202 + pending approval."""
+    """Human: the message is sent (stored, demo). Agent: 202 + pending approval.
+
+    Agent limits: an identical pending message, or 3 pending messages for this candidate -> 409.
+    """
     try:
         if approvals_service.requires_approval(principal):
             approval = approvals_service.request_candidate_message(
@@ -57,3 +64,7 @@ def send_candidate_message(
         return service.send(db, candidate_id, payload.text, sent_by=principal.actor)
     except CandidateNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, CANDIDATE_NOT_FOUND) from None
+    except approvals_service.DuplicatePendingApprovalError:
+        raise HTTPException(status.HTTP_409_CONFLICT, DUPLICATE_MESSAGE) from None
+    except approvals_service.TooManyPendingMessagesError:
+        raise HTTPException(status.HTTP_409_CONFLICT, TOO_MANY_PENDING) from None

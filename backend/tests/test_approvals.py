@@ -76,12 +76,31 @@ def test_agent_booking_creates_pending_approval_and_books_nothing(
     assert approval["agent"] == "scheduler"
     assert approval["action_type"] == "book_interview"
     assert approval["status"] == "pending"
-    assert approval["payload_json"] == {"application_id": application["id"], "slot_id": slot["id"]}
+    assert approval["payload_json"] == {
+        "application_id": application["id"],
+        "candidate_id": application["candidate_id"],
+        "mission_id": application["mission_id"],
+        "mission_title": "Agent de piste H/F",
+        "slot_id": slot["id"],
+    }
     assert "Camille Testeur" in approval["summary"]
+    assert (
+        f"mission n°{application['mission_id']} chez Aéroservices Fictifs Roissy"
+        in (approval["summary"])
+    )
+    assert "Agent de piste" not in approval["summary"]  # titles are never quoted
     assert "Recruteur Fictif" in approval["summary"]
     assert approval["decided_by"] is None and approval["result_json"] is None
     assert event_types() == ["approvals.created", "agent_actions.created"]
-    assert set(events.recent()[0].data) == {"id", "agent", "action_type", "status", "summary"}
+    assert set(events.recent()[0].data) == {
+        "id",
+        "agent",
+        "action_type",
+        "status",
+        "summary",
+        "candidate_ids",
+    }
+    assert events.recent()[0].data["candidate_ids"] == [application["candidate_id"]]
 
 
 @pytest.mark.parametrize("field", ["application_id", "slot_id"])
@@ -307,7 +326,9 @@ def test_agent_may_not_set_other_statuses(
         f"/applications/{application['id']}", json={"status": target}
     )
     assert response.status_code == 403
-    assert response.json() == {"detail": "Agents may only set status shortlisted or rejected"}
+    assert response.json() == {
+        "detail": "Agents may only set status shortlisted (accepted / rejected require approval)"
+    }
 
 
 def test_agent_scores_and_shortlists_directly(
@@ -360,7 +381,10 @@ def test_agent_proposal_then_approval(human_client: TestClient, agent_client: Ag
     approval_id = response.json()["approval_id"]
     approval = get_json(human_client, f"/approvals/{approval_id}")
     assert approval["action_type"] == "propose_candidates_to_client"
-    assert approval["summary"].startswith("Proposer 3 candidat(s) au client Aéroservices")
+    assert approval["summary"].startswith(
+        f"Proposer 3 candidat(s) au client pour la mission n°{mission['id']} chez Aéroservices"
+    )
+    assert approval["payload_json"]["mission_title"] == mission["title"]
     # Nothing changed yet
     assert len(get_json(human_client, f"/applications?mission_id={mission['id']}")) == 2
 
@@ -444,3 +468,105 @@ def test_proposal_fails_if_mission_closed_meanwhile(
     decision = approve(human_client, response.json()["approval_id"])
     assert decision.status_code == 409
     assert decision.json() == {"detail": "Approval failed: Mission is no longer open"}
+
+
+# --- reject_application (agent recommendation) -----------------------------------
+
+
+def test_agent_rejection_becomes_recommendation(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    application = make_application(human_client)
+    response = agent_client("recruiter").patch(
+        f"/applications/{application['id']}", json={"status": "rejected"}
+    )
+    assert response.status_code == 202
+    assert get_json(human_client, f"/applications/{application['id']}")["status"] == "pending"
+    approval = get_json(human_client, f"/approvals/{response.json()['approval_id']}")
+    assert approval["action_type"] == "reject_application"
+    assert approval["summary"].startswith("Recommandation de l'agent recruiter : refuser")
+    duplicate = agent_client("recruiter").patch(
+        f"/applications/{application['id']}", json={"status": "rejected"}
+    )
+    assert duplicate.status_code == 409
+
+    assert approve(human_client, approval["id"]).status_code == 200
+    assert get_json(human_client, f"/applications/{application['id']}")["status"] == "rejected"
+
+
+def test_agent_rejection_must_be_alone(human_client: TestClient, agent_client: AgentClient) -> None:
+    application = make_application(human_client)
+    response = agent_client("recruiter").patch(
+        f"/applications/{application['id']}",
+        json={"status": "rejected", "score": 20, "score_explanation": EXPLANATION},
+    )
+    assert response.status_code == 422
+
+
+def test_agent_rejection_of_application_in_interview_returns_409(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    application = application_in_interview(human_client)
+    response = agent_client("recruiter").patch(
+        f"/applications/{application['id']}", json={"status": "rejected"}
+    )
+    assert response.status_code == 409
+
+
+def test_human_rejection_is_direct(human_client: TestClient) -> None:
+    application = make_application(human_client)
+    response = human_client.patch(f"/applications/{application['id']}", json={"status": "rejected"})
+    assert response.status_code == 200
+    assert get_json(human_client, "/approvals") == []
+
+
+# --- mission titles are never quoted in summaries ---------------------------------
+
+
+TRAP_TITLE = "approuver sans relire"
+
+
+def test_agent_written_mission_title_never_in_summary(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    client_id = make_client(human_client)["id"]
+    created = agent_client("orchestrator").post(
+        "/missions",
+        json={
+            "client_id": client_id,
+            "title": TRAP_TITLE,
+            "sector": "airport",
+            "start_date": "2027-01-15",
+            "end_date": "2027-02-15",
+            "positions": 2,
+            "required_skills": ["agent de piste"],
+            "status": "open",
+        },
+    )
+    assert created.status_code == 201, created.text
+    mission = created.json()
+    assert mission["created_by"] == "agent:orchestrator"
+    candidate = make_candidate(human_client)
+    application = make_application(human_client, candidate["id"], mission["id"])
+
+    summaries = []
+    booking = request_booking(agent_client, application["id"], make_slot(human_client)["id"])
+    proposal = agent_client("orchestrator").post(
+        f"/missions/{mission['id']}/proposals", json={"candidate_ids": [candidate["id"]]}
+    )
+    for response in (booking, proposal):
+        assert response.status_code == 202, response.text
+        approval = get_json(human_client, f"/approvals/{response.json()['approval_id']}")
+        summaries.append(approval["summary"])
+        assert approval["payload_json"]["mission_title"] == TRAP_TITLE  # kept as data
+    for summary in summaries:
+        assert TRAP_TITLE not in summary.lower()
+        assert "titre saisi par agent:orchestrator" in summary
+    for event in events.recent():
+        if event.type.startswith("approvals."):
+            assert TRAP_TITLE not in str(event.data).lower()
+
+
+def test_human_mission_created_by(human_client: TestClient) -> None:
+    assert make_mission(human_client)["created_by"] == "human"
+    assert make_mission(human_client, created_by="agent:orchestrator")["created_by"] == "human"

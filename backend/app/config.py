@@ -1,5 +1,6 @@
 """Application settings, read from the environment and from the repository-level `.env`."""
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,9 +18,21 @@ MIN_ADMIN_PASSWORD_LENGTH = 12
 AGENT_NAMES = ("orchestrator", "recruiter", "scheduler", "followup")
 
 
+logger = logging.getLogger(__name__)
+
+
 def is_unset(secret: str) -> bool:
     """An empty secret or one still containing the `change-me` placeholder is disabled."""
     return not secret or PLACEHOLDER in secret
+
+
+def is_strong_secret(secret: str) -> bool:
+    """JWT secret and agent tokens: set, not a placeholder, at least MIN_SECRET_LENGTH chars.
+
+    Applies in every environment: a weaker value disables the feature (warning at startup in
+    development, startup error in production).
+    """
+    return not is_unset(secret) and len(secret) >= MIN_SECRET_LENGTH
 
 
 class Settings(BaseSettings):
@@ -37,11 +50,11 @@ class Settings(BaseSettings):
     # Dashboard login (single human admin). Empty or placeholder password -> login disabled.
     dashboard_admin_email: str = ""
     dashboard_admin_password: str = ""
-    # HS256 signing key of the dashboard JWTs. Empty or placeholder -> login disabled.
+    # HS256 signing key of the dashboard JWTs. Empty, placeholder or < 32 chars -> login disabled.
     jwt_secret: str = ""
     jwt_ttl_minutes: int = 8 * 60
 
-    # One service token per agent (Bearer). Empty or placeholder -> that agent is disabled.
+    # One service token per agent (Bearer). Empty, placeholder or < 32 chars -> agent disabled.
     agent_token_orchestrator: str = ""
     agent_token_recruiter: str = ""
     agent_token_scheduler: str = ""
@@ -50,21 +63,38 @@ class Settings(BaseSettings):
     def agent_tokens(self) -> dict[str, str]:
         """Enabled agents only: {agent name: token}."""
         tokens = {name: getattr(self, f"agent_token_{name}") for name in AGENT_NAMES}
-        return {name: token for name, token in tokens.items() if not is_unset(token)}
+        return {name: token for name, token in tokens.items() if is_strong_secret(token)}
 
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"
 
+    def weak_secret_warnings(self) -> list[str]:
+        """Secrets that are set but too weak, hence disabled (development only)."""
+        found = []
+        named = {"JWT_SECRET": self.jwt_secret} | {
+            f"AGENT_TOKEN_{name.upper()}": getattr(self, f"agent_token_{name}")
+            for name in AGENT_NAMES
+        }
+        for env_name, value in named.items():
+            if value and not is_strong_secret(value):
+                found.append(
+                    f"{env_name} is a placeholder or shorter than {MIN_SECRET_LENGTH} characters: "
+                    "the matching feature is disabled"
+                )
+        return found
+
     @model_validator(mode="after")
     def _check_production_safety(self) -> "Settings":
         if not self.is_production:
+            for warning in self.weak_secret_warnings():
+                logger.warning(warning)
             return self
         if PLACEHOLDER in self.database_url:
             raise ValueError("DATABASE_URL still uses the 'change-me' placeholder in production")
         if "*" in self.cors_origins:
             raise ValueError("CORS_ORIGINS must not contain '*' in production")
-        if is_unset(self.jwt_secret) or len(self.jwt_secret) < MIN_SECRET_LENGTH:
+        if not is_strong_secret(self.jwt_secret):
             raise ValueError(
                 f"JWT_SECRET must be set (not 'change-me') and at least {MIN_SECRET_LENGTH} "
                 "characters long in production"
@@ -80,7 +110,7 @@ class Settings(BaseSettings):
         for name in AGENT_NAMES:
             token = getattr(self, f"agent_token_{name}")
             # Empty = agent disabled (allowed). Anything else must be a real, long secret.
-            if token and (PLACEHOLDER in token or len(token) < MIN_SECRET_LENGTH):
+            if token and not is_strong_secret(token):
                 raise ValueError(
                     f"AGENT_TOKEN_{name.upper()} must be empty (agent disabled) or a random "
                     f"secret of at least {MIN_SECRET_LENGTH} characters in production"

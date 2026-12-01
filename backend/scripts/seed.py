@@ -722,6 +722,7 @@ def build_agent_actions(
             "GET",
             "/missions",
             input_json={"query": {"status": "open"}, "body": None},
+            output_json={"count": 12},  # GET: only the shape is journaled (GDPR)
             tokens=1840,
         ),
         action(
@@ -730,6 +731,7 @@ def build_agent_actions(
             "GET",
             "/candidates",
             input_json={"query": {"skill": "cariste", "city": "Roissy-en-France"}, "body": None},
+            output_json={"count": 4},
             tokens=3120,
         ),
         action(
@@ -748,6 +750,7 @@ def build_agent_actions(
             "/slots",
             tokens=950,
             input_json={"query": {"free_only": "true"}, "body": None},
+            output_json={"count": 50},
         ),
         action(
             "scheduler",

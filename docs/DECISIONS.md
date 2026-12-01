@@ -38,3 +38,12 @@ Pourquoi : deux réservations simultanées ou un agent qui contourne l'API ne do
 double réservation. Verrous `SELECT … FOR UPDATE` + index uniques partiels (un créneau, un entretien
 programmé par candidature). Statuts de candidature en machine à états ; `accepted` réservé à la
 validation humaine. Écarté : contrôle applicatif seul (course possible entre lecture et écriture).
+
+## 2026-12-01 · Une décision défavorable d'agent sur une personne passe par un humain
+Refuser un candidat (`reject_application`), réserver, écrire à un candidat ou proposer à un client :
+l'agent obtient 202 + une approval, l'humain valide. Pourquoi : recrutement = système à haut risque
+(AI Act), art. 22 RGPD. Le résumé montré au validateur est construit par le serveur, jamais par l'agent.
+
+## 2026-12-01 · Journal des agents en fail-open
+Si l'écriture d'`agent_actions` échoue, l'action s'exécute quand même (log serveur). Choix de démo :
+disponibilité > traçabilité. En production on inverserait (refus si le journal est indisponible).

@@ -24,6 +24,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 HISTORY_SIZE = 200
+MAX_SUBSCRIBERS = 20  # simultaneous SSE streams (memory bound; 503 beyond)
+
+
+class TooManySubscribersError(Exception):
+    """Raised by `subscribe` when MAX_SUBSCRIBERS streams are already open."""
 
 
 @dataclass(frozen=True)
@@ -71,11 +76,16 @@ def publish(event_type: str, data: dict[str, Any]) -> Event:
 
 
 def subscribe(maxsize: int = 100) -> Subscription:
-    """Must be called from the event loop that will consume the queue."""
+    """Must be called from the event loop that will consume the queue.
+
+    Raises `TooManySubscribersError` beyond MAX_SUBSCRIBERS (checked atomically).
+    """
     subscription = Subscription(
         queue=asyncio.Queue(maxsize=maxsize), loop=asyncio.get_running_loop()
     )
     with _lock:
+        if len(_subscribers) >= MAX_SUBSCRIBERS:
+            raise TooManySubscribersError
         _subscribers.add(subscription)
     return subscription
 

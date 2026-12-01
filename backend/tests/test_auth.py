@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app import auth
 from app.config import settings
 from app.permissions import PUBLIC_ROUTES
+from app.services import login_limiter
 from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, AGENT_TOKENS, bearer
 from tests.routes import api_routes, concrete
 
@@ -199,3 +200,39 @@ def test_shared_agent_token_is_ambiguous_and_refused(
 def test_non_ascii_bearer_does_not_crash(anon_client: TestClient) -> None:
     assert auth.agent_from_token("jeton-éèà") is None
     assert auth.authenticate("Bearer jeton-éèà") is None
+
+
+# --- login rate limiting ------------------------------------------------------
+
+
+def test_five_failures_block_the_email_with_retry_after(anon_client: TestClient) -> None:
+    for _ in range(login_limiter.MAX_FAILURES):
+        assert login(anon_client, password="mauvais").status_code == 401
+    blocked = login(anon_client)  # even the right password is refused while blocked
+    assert blocked.status_code == 429
+    assert blocked.json() == {"detail": "Too many failed login attempts: retry later"}
+    assert 0 < int(blocked.headers["retry-after"]) <= login_limiter.WINDOW_SECONDS + 1
+
+
+def test_failures_are_counted_per_ip_across_emails(anon_client: TestClient) -> None:
+    for n in range(login_limiter.MAX_FAILURES):
+        login(anon_client, email=f"essai{n}@example.com", password="mauvais")
+    assert login(anon_client).status_code == 429  # same IP ("testclient")
+
+
+def test_success_resets_the_counters(anon_client: TestClient) -> None:
+    for _ in range(login_limiter.MAX_FAILURES - 1):
+        login(anon_client, password="mauvais")
+    assert login(anon_client).status_code == 200
+    for _ in range(login_limiter.MAX_FAILURES - 1):
+        assert login(anon_client, password="mauvais").status_code == 401
+    assert login(anon_client).status_code == 200
+
+
+def test_limiter_window_expires() -> None:
+    ip, email = "203.0.113.7", "fenetre@example.com"  # documentation IP range
+    for _ in range(login_limiter.MAX_FAILURES):
+        login_limiter.record_failure(ip, email, now=1000.0)
+    assert login_limiter.retry_after(ip, email, now=1001.0) is not None
+    later = 1000.0 + login_limiter.WINDOW_SECONDS + 1
+    assert login_limiter.retry_after(ip, email, now=later) is None

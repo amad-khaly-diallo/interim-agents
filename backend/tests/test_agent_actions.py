@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import events
-from app.audit import MAX_JSON_BYTES, bounded_json
+from app.audit import MAX_JSON_BYTES, UNKNOWN_MAX_PER_MINUTE, TopLevelJsonCounter, bounded_json
 from app.models import AgentAction
 from tests.conftest import AGENT_TOKENS, bearer
 from tests.factories import make_application, make_candidate, make_slot
@@ -43,7 +43,9 @@ def test_successful_call_is_logged(human_client: TestClient, agent_client: Agent
     assert action["tool"] == "GET /candidates"  # no X-Agent-Tool: method + route template
     assert action["method"] == "GET" and action["path"] == "/candidates"
     assert action["input_json"] == {"query": {"city": "Roissy-en-France"}, "body": None}
-    assert action["output_json"][0]["id"] == candidate["id"]
+    # GDPR: the output of a successful GET is not stored, only its shape.
+    assert action["output_json"] == {"count": 1}
+    assert candidate["id"]
     assert action["status_code"] == 200 and action["status"] == "ok"
     assert action["duration_ms"] >= 0
     assert action["tokens"] is None and action["approval_id"] is None
@@ -137,13 +139,34 @@ def test_rejected_agent_credential_is_logged_as_unknown(
 def test_mcp_call_without_credentials_is_logged_as_unknown(
     human_client: TestClient, anon_client: TestClient
 ) -> None:
-    anon_client.get("/slots", headers={"X-Agent-Tool": "list_free_slots"})
+    anon_client.post(
+        "/applications",
+        json={"candidate_id": 1, "note": "contenu non journalisé"},
+        headers={"X-Agent-Tool": "list_free_slots"},
+    )
     action = last_action(human_client)
+    # Unknown caller: method, path, status and IP only (declared tool name ignored, no body).
     assert (action["agent"], action["tool"], action["status_code"]) == (
         "unknown",
-        "list_free_slots",
+        "POST /applications",
         401,
     )
+    assert action["input_json"] == {"client_ip": "testclient"}
+    assert action["output_json"] is None
+
+
+def test_unknown_rows_are_capped_per_minute(
+    human_client: TestClient,
+    anon_client: TestClient,
+    db_session: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    before = count(db_session)
+    with caplog.at_level("WARNING", logger="app.audit"):
+        for _ in range(UNKNOWN_MAX_PER_MINUTE + 5):
+            anon_client.get("/slots", headers=bearer("not-a-real-token-" + "q" * 20))
+    assert count(db_session) - before == UNKNOWN_MAX_PER_MINUTE
+    assert caplog.text.count("journal capped") == 5
 
 
 def test_anonymous_and_human_calls_are_not_logged(
@@ -184,12 +207,87 @@ def test_public_route_called_by_agent_is_logged(
 
 
 def test_large_bodies_are_truncated(human_client: TestClient, agent_client: AgentClient) -> None:
-    candidate = make_candidate(human_client, cv_text="Expérience de cariste. " * 800)
-    agent_client("recruiter").get("/candidates", params={"limit": 200})
+    agent_client("recruiter").post(
+        "/applications", json={"candidate_id": "x", "notes": "Expérience de cariste. " * 800}
+    )
     action = last_action(human_client)
-    assert action["output_json"]["_truncated"] is True
-    assert len(action["output_json"]["preview"].encode()) <= MAX_JSON_BYTES
-    assert candidate["id"]
+    assert action["input_json"]["_truncated"] is True
+    assert len(action["input_json"]["preview"].encode()) <= MAX_JSON_BYTES
+
+
+def test_large_get_list_stores_only_the_count(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    for _ in range(3):
+        make_candidate(human_client, cv_text='Expérience "cariste", quai [A], {B}. ' * 400)
+    agent_client("recruiter").get("/candidates", params={"limit": 200})
+    assert last_action(human_client)["output_json"] == {"count": 3}
+
+
+def test_get_detail_stores_only_the_id(human_client: TestClient, agent_client: AgentClient) -> None:
+    candidate = make_candidate(human_client)
+    agent_client("recruiter").get(f"/candidates/{candidate['id']}")
+    assert last_action(human_client)["output_json"] == {"id": candidate["id"]}
+
+
+def test_get_error_keeps_the_detail(human_client: TestClient, agent_client: AgentClient) -> None:
+    agent_client("recruiter").get("/candidates/999999")
+    assert last_action(human_client)["output_json"] == {"detail": "Candidate not found"}
+
+
+def test_sensitive_keys_are_masked_recursively(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    agent_client("recruiter").post(
+        "/applications",
+        json={
+            "candidate_id": "x",
+            "password": "p1",
+            "nested": {"api_token": "t1", "Client_Secret": "s1", "ok": "visible"},
+            "items": [{"Authorization": "a1"}],
+        },
+    )
+    body = last_action(human_client)["input_json"]["body"]
+    assert body["password"] == body["nested"]["api_token"] == "[masqué]"
+    assert body["nested"]["Client_Secret"] == body["items"][0]["Authorization"] == "[masqué]"
+    assert body["nested"]["ok"] == "visible"
+
+
+def test_public_route_bodies_are_never_captured(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    agent_client("orchestrator").post(
+        "/auth/login", json={"email": "admin.test@example.com", "password": "essai-fictif"}
+    )
+    action = last_action(human_client)
+    assert action["tool"] == "POST /auth/login"
+    assert action["input_json"] == {"_omitted": "public route"}
+    assert action["output_json"] is None
+    assert "essai-fictif" not in str(action)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "expected"),
+    [
+        ([b"[]"], 0),
+        ([b"[", b"]"], 0),
+        ([b'[{"a":"x,]y"},', b'{"b":[1,2,{"c":"\\""}]}]'], 2),
+        ([b"[1, 2,", b" 3]"], 3),
+        ([b'{"id": 4, "list": [1,2]}'], None),
+    ],
+)
+def test_top_level_counter(chunks: list[bytes], expected: int | None) -> None:
+    counter = TopLevelJsonCounter()
+    for chunk in chunks:
+        counter.feed(chunk)
+    assert counter.count == expected
+
+
+def test_bounded_json_masks_sensitive_keys() -> None:
+    assert bounded_json({"AGENT_TOKEN": "x", "tokens": 3}) == {
+        "AGENT_TOKEN": "[masqué]",
+        "tokens": "[masqué]",
+    }
 
 
 def test_bounded_json_cleans_invisible_and_nul_characters() -> None:

@@ -60,9 +60,10 @@ def get_mission(mission_id: int, db: DbSession):
 
 
 @router.post("", response_model=MissionRead, status_code=status.HTTP_201_CREATED)
-def create_mission(payload: MissionCreate, db: DbSession):
+def create_mission(payload: MissionCreate, db: DbSession, principal: CurrentPrincipal):
+    """`created_by` is derived from the caller (`human` or `agent:<name>`)."""
     try:
-        return service.create(db, payload)
+        return service.create(db, payload, created_by=principal.actor)
     except service.MissionClientNotFoundError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, CLIENT_NOT_FOUND) from None
 

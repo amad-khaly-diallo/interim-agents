@@ -23,6 +23,7 @@ class ApprovalActionType(StrEnum):
     SEND_CANDIDATE_MESSAGE = "send_candidate_message"
     PROPOSE_CANDIDATES_TO_CLIENT = "propose_candidates_to_client"
     ACCEPT_APPLICATION = "accept_application"
+    REJECT_APPLICATION = "reject_application"  # an agent's recommendation to reject
 
 
 SUMMARY_MAX_LENGTH = 500

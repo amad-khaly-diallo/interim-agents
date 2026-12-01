@@ -4,13 +4,17 @@ import asyncio
 import json
 import threading
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import events
+from app.auth import create_access_token
+from app.config import settings
 from app.routers import events as events_router
 from app.routers.events import event_stream, format_event, parse_last_event_id
+from tests.conftest import ADMIN_EMAIL, bearer
 
 # --- bus ------------------------------------------------------------------------
 
@@ -180,3 +184,58 @@ def test_stream_requires_human(
 ) -> None:
     assert anon_client.get("/events/stream").status_code == 401
     assert agent_client("orchestrator").get("/events/stream").status_code == 403
+
+
+# --- limits: subscribers and JWT expiry -----------------------------------------------
+
+
+def test_subscriber_cap() -> None:
+    async def scenario() -> None:
+        opened = [events.subscribe() for _ in range(events.MAX_SUBSCRIBERS)]
+        try:
+            with pytest.raises(events.TooManySubscribersError):
+                events.subscribe()
+        finally:
+            for subscription in opened:
+                events.unsubscribe(subscription)
+        events.unsubscribe(events.subscribe())  # a place is free again
+
+    asyncio.run(scenario())
+
+
+def test_stream_endpoint_returns_503_beyond_cap(
+    human_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(events, "MAX_SUBSCRIBERS", 0)
+    response = human_client.get("/events/stream")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Too many open event streams: retry later"}
+
+
+def test_stream_closes_when_jwt_expires() -> None:
+    def nothing() -> None:
+        return None
+
+    expires_at = datetime.now(UTC) + timedelta(seconds=0.2)
+    chunks = _collect(None, nothing, heartbeat_seconds=0.05, expires_at=expires_at)
+    assert chunks[-1].startswith("event: auth.expired\n")
+    assert ": heartbeat\n\n" in chunks
+    assert events.subscriber_count() == 0
+
+
+def test_stream_already_expired_closes_immediately() -> None:
+    def nothing() -> None:
+        return None
+
+    chunks = _collect(None, nothing, expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    assert chunks == ["retry: 3000\n\n", events_router.EXPIRED_EVENT]
+
+
+def test_stream_endpoint_closes_on_expiry(human_client: TestClient) -> None:
+    # Issued almost 8 h ago: still valid for one second.
+    issued = datetime.now(UTC) - timedelta(minutes=settings.jwt_ttl_minutes) + timedelta(seconds=1)
+    token, _ = create_access_token(ADMIN_EMAIL, now=issued)
+    with human_client.stream("GET", "/events/stream", headers=bearer(token)) as response:
+        assert response.status_code == 200
+        body = "".join(response.iter_text())
+    assert "event: auth.expired" in body
