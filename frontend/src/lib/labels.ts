@@ -1,5 +1,5 @@
 /** French labels. `Record<Enum, …>` makes the build fail when the API gains a new value. */
-import type { Schemas } from "../api/client";
+import type { Schemas } from "../api/http";
 
 export const CANDIDATE_STATUSES: Record<Schemas["CandidateStatus"], string> = {
   new: "Nouveau",
@@ -91,9 +91,10 @@ function lookup(labels: Record<string, string>, value: string): string {
 export const agentLabel = (agent: string) => lookup(AGENTS, agent);
 export const toolLabel = (tool: string) => lookup(TOOLS, tool);
 
-/** `created_by`: "human" or "agent:<name>". */
+/** `created_by`: "human", "portal" or "agent:<name>". */
 export function authorLabel(createdBy: string): string {
   if (createdBy === "human") return "un recruteur";
+  if (createdBy === "portal") return "le portail candidat";
   return createdBy.startsWith("agent:")
     ? `l'agent ${agentLabel(createdBy.slice("agent:".length))}`
     : createdBy;

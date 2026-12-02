@@ -1,4 +1,4 @@
-import type { Schemas } from "../api/client";
+import type { Schemas } from "../api/http";
 import {
   ACTION_STATUSES,
   APPLICATION_STATUSES,

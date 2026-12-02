@@ -105,6 +105,26 @@ export function useApplication(id: number) {
   });
 }
 
+export type InvitationAction = "invite" | "withdraw";
+
+/** Opens (or closes) interview booking on the candidate portal. Humans only, checked by the API. */
+export function useBookingInvitation(applicationId: number, onSettled: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (action: InvitationAction) => {
+      const request = { params: { path: { application_id: applicationId } } };
+      const path = "/applications/{application_id}/booking-invitation";
+      // The withdrawal answers 204, without a body: the client throws on failure.
+      await (action === "invite" ? api.POST(path, request) : api.DELETE(path, request));
+    },
+    onSettled: async () => {
+      // Also after a failure: the status may have changed, or the answer may have been lost.
+      await queryClient.invalidateQueries({ queryKey: ["applications"] });
+      onSettled();
+    },
+  });
+}
+
 // --- interviews, slots --------------------------------------------------------------------
 
 export function useScheduledInterviews() {

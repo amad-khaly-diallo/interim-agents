@@ -21,15 +21,21 @@ interface QueryLike {
 }
 
 /** Loading and error states of a query. Data already loaded stays on screen next to the error. */
-export function QueryStatus({ query, label }: { query: QueryLike; label?: string }) {
+export function QueryStatus(props: {
+  query: QueryLike;
+  label?: string;
+  /** Wording of the errors; the default one is written for recruiters. */
+  describe?: (error: Error) => string;
+}) {
+  const { query, label, describe = errorMessage } = props;
   if (query.error) {
     return (
       <div role="alert" className="m-3 border-l-4 border-alert bg-alert-soft px-4 py-3">
-        <p>{errorMessage(query.error)}</p>
+        <p>{describe(query.error)}</p>
         {query.data !== undefined && (
           <p className="text-sm">Les données affichées ne sont peut-être plus à jour.</p>
         )}
-        <button type="button" className="link mt-1" onClick={() => void query.refetch()}>
+        <button type="button" className="link min-h-11" onClick={() => void query.refetch()}>
           Réessayer
         </button>
       </div>

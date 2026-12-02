@@ -34,14 +34,16 @@
     outline-offset: 2px;
   }
   main:focus,
-  h2:focus {
+  h1:focus,
+  h2:focus,
+  h3:focus {
     outline: none;
   }
 }
 
 @layer components {
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded border px-4 font-semibold disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded border px-4 font-semibold disabled:cursor-not-allowed disabled:opacity-60;
   }
   .btn-primary {
     @apply border-accent bg-accent text-white enabled:hover:bg-accent-strong;
@@ -50,7 +52,8 @@
     @apply border-control bg-surface text-ink enabled:hover:border-ink;
   }
   .control {
-    @apply min-h-10 w-full rounded border border-control bg-surface px-3 text-ink;
+    /* 16px: below, iOS zooms into the field. */
+    @apply min-h-11 w-full rounded border border-control bg-surface px-3 text-base text-ink;
   }
   .link {
     @apply font-semibold text-accent underline underline-offset-2 hover:text-accent-strong;

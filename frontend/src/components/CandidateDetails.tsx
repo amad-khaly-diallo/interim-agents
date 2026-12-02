@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useApplications, useCandidate, useMissions } from "../api/queries";
 import { formatDateTime, formatDay } from "../lib/format";
 import { authorLabel, CANDIDATE_STATUSES } from "../lib/labels";
+import { BookingInvitation } from "./BookingInvitation";
 import { CandidateText } from "./PlainText";
 import { ScoreDetails } from "./Score";
 import { Empty, QueryStatus, TruncatedNotice } from "./states";
@@ -34,6 +35,7 @@ function CandidateApplications({ candidateId }: { candidateId: number }) {
                 Créée par {authorLabel(application.created_by)} le{" "}
                 {formatDateTime(application.created_at)}
               </p>
+              <BookingInvitation application={application} />
             </li>
           ))}
         </ul>

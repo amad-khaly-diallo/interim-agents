@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useDecideApproval, type Approval, type Decision } from "../api/queries";
 import { formatDateTime } from "../lib/format";
 import { ACTION_TYPES, agentLabel, APPROVE_EFFECTS } from "../lib/labels";
 import { ApprovalPayload, ApprovalResult } from "./ApprovalPayload";
+import { ConfirmPanel } from "./ConfirmPanel";
 import { ApprovalStatusTag } from "./StatusTag";
 
 const NOTE_MAX_LENGTH = 500; // DECISION_NOTE_MAX_LENGTH in the API
@@ -21,19 +22,12 @@ function DecisionForm({ approval, onOutcome }: { approval: Approval; onOutcome: 
   const [note, setNote] = useState("");
   const [asked, setAsked] = useState<Decision | null>(null);
   const noteId = useId();
-  const confirmation = useRef<HTMLDivElement>(null);
   const decide = useDecideApproval(approval, {
     onDecided: (decision, result) =>
       onOutcome({ approvalId: approval.id, decision, error: null, result }),
     onFailed: (decision, error) =>
       onOutcome({ approvalId: approval.id, decision, error, result: null }),
   });
-
-  // Focus the question, not its "Confirmer" button: pressing Enter twice must not decide.
-  // No scroll either: "Confirmer" must not slide under the pointer of a double click.
-  useEffect(() => {
-    if (asked !== null) confirmation.current?.focus({ preventScroll: true });
-  }, [asked]);
 
   return (
     <div className="space-y-3 border-t border-line pt-4">
@@ -61,45 +55,17 @@ function DecisionForm({ approval, onOutcome }: { approval: Approval; onOutcome: 
           </button>
         </div>
       ) : (
-        <div
-          ref={confirmation}
-          role="group"
-          tabIndex={-1}
-          aria-label={asked === "approve" ? "Confirmer la validation" : "Confirmer le refus"}
-          className="max-w-2xl border-l-4 border-accent bg-accent-soft px-4 py-3"
+        <ConfirmPanel
+          label={asked === "approve" ? "Confirmer la validation" : "Confirmer le refus"}
+          pending={decide.isPending}
+          onConfirm={() => decide.mutate({ decision: asked, note })}
+          onCancel={() => setAsked(null)}
         >
-          <p className="mb-3">
-            {asked === "approve"
-              ? APPROVE_EFFECTS[approval.action_type]
-              : "La demande de l'agent sera refusée : rien ne sera exécuté."}{" "}
-            Cette décision est définitive.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={decide.isPending}
-              onClick={(event) => {
-                if (event.detail > 1) return; // second click of a double click on "Valider"
-                decide.mutate({ decision: asked, note });
-              }}
-            >
-              {decide.isPending
-                ? "Envoi…"
-                : asked === "approve"
-                  ? "Confirmer la validation"
-                  : "Confirmer le refus"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={decide.isPending}
-              onClick={() => setAsked(null)}
-            >
-              Annuler
-            </button>
-          </div>
-        </div>
+          {asked === "approve"
+            ? APPROVE_EFFECTS[approval.action_type]
+            : "La demande de l'agent sera refusée : rien ne sera exécuté."}{" "}
+          Cette décision est définitive.
+        </ConfirmPanel>
       )}
     </div>
   );

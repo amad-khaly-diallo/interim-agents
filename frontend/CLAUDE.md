@@ -6,33 +6,44 @@ Vite + React + TypeScript (strict) + Tailwind + TanStack Query + React Router. T
 
 ## Pages
 
-| Route         | Contenu                                                                                  |
-| ------------- | ---------------------------------------------------------------------------------------- |
-| `/`           | Vue d'ensemble : chiffres clés, activité récente des agents                              |
-| `/candidates` | Pipeline kanban (new → screened → shortlisted → interview → placed), score + explication |
-| `/missions`   | Besoins clients et candidats proposés                                                    |
-| `/agents`     | Fil en direct (SSE) des actions de chaque agent, tokens, durée, erreurs                  |
-| `/approvals`  | Actions en attente : Valider / Refuser, avec le détail de ce que l'agent veut faire      |
-| `/portal`     | Portail candidat public : dépôt de CV, puis réservation de créneau façon Doctolib        |
-| `/kiosk`      | Borne d'accueil du robot : affiche et prononce les messages (Web Speech API)             |
+| Route           | Contenu                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `/`             | Vue d'ensemble : chiffres clés, activité récente des agents                              |
+| `/candidates`   | Pipeline kanban (new → screened → shortlisted → interview → placed), score + explication |
+| `/missions`     | Besoins clients et candidats proposés                                                    |
+| `/agents`       | Fil en direct (SSE) des actions de chaque agent, tokens, durée, erreurs                  |
+| `/approvals`    | Actions en attente : Valider / Refuser, avec le détail de ce que l'agent veut faire      |
+| `/portal`       | Portail candidat public : missions ouvertes, puis candidature (`?mission=<id>`)          |
+| `/portal/suivi` | Suivi par lien personnel (`#<token>`) et réservation de créneau façon Doctolib           |
+| `/kiosk`        | Borne d'accueil du robot : affiche et prononce les messages (Web Speech API)             |
 
 `/approvals/:id`, `/candidates/:id` et `/missions/:id` ouvrent un élément précis.
-**Pas encore faits** : `/portal` et `/kiosk`.
+**Pas encore fait** : `/kiosk`.
 
 ## Structure
 
 ```
-src/api/         client.ts (openapi-fetch + auth + erreurs), schema.d.ts (généré), queries.ts (tous les hooks),
+src/App.tsx      deux bundles séparés (lazy) : DashboardApp.tsx et portal/PortalApp.tsx
+src/api/         http.ts (transport commun), client.ts + queries.ts (dashboard),
+                 portal-client.ts + portal-queries.ts (portail public), schema.d.ts (généré),
                  pagination.ts, errors.ts (messages français), sse.ts (parseur), event-stream.ts (connexion),
                  use-event-stream.ts (événement -> queries à invalider)
 src/auth/        session.ts (JWT en sessionStorage), RequireAuth.tsx
+src/portal/      portail public : session du token, pages, formulaire, choix du créneau
 src/lib/         labels.ts (libellés français), format.ts (dates Europe/Paris, durées)
 src/components/  éléments partagés ; src/pages/ : un fichier par route ; src/test/ : outils de test
 ```
 
 ## Règles
 
-- Un seul client API typé (`src/api/`) ; aucun `fetch` dans les composants (bloqué par ESLint).
+- API typée dans `src/api/` uniquement ; aucun `fetch` dans les composants (bloqué par ESLint).
+- Deux clients, deux sessions, deux caches : le dashboard envoie `Authorization`, le portail `X-Portal-Token`,
+  jamais l'inverse. Imports croisés bloqués par ESLint, chemins croisés bloqués par les types.
+- Token candidat : lu dans le fragment de l'URL puis effacé de l'URL, gardé en mémoire + sessionStorage
+  (`interim.portal.token`). Jamais dans une query string, une clé de cache ou un log.
+- Textes du suivi : neutres, ils doivent rester vrais quelle que soit la décision interne
+  (`received` et `closed` peuvent cacher un refus). Pas de SSE sur le portail : relecture au retour sur l'onglet.
+- Action sensible = deux temps avec `ConfirmPanel` ; réponse perdue = « Résultat inconnu », jamais un succès ni un échec.
 - Types de l'API générés : après un changement du backend, `npm run gen:api` (API démarrée).
 - Données serveur via TanStack Query ; l'état local reste local.
 - Temps réel : `useEventStream()`, monté une seule fois (`AppLayout`), lit `/events/stream` avec `fetch()`

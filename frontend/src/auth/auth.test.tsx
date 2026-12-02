@@ -6,16 +6,16 @@ import { session } from "./session";
 
 async function submitLogin() {
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("Email"), "admin@example.com");
+  await user.type(await screen.findByLabelText("Email"), "admin@example.com");
   await user.type(screen.getByLabelText("Mot de passe"), "mauvais");
   await user.click(screen.getByRole("button", { name: "Se connecter" }));
 }
 
 describe("authentication", () => {
-  it("sends an anonymous visitor to the login page without calling the API", () => {
+  it("sends an anonymous visitor to the login page without calling the API", async () => {
     const requests = mockApi();
     renderApp("/candidates");
-    expect(screen.getByRole("heading", { name: "Espace recruteur" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Espace recruteur" })).toBeInTheDocument();
     expect(requests).toHaveLength(0);
   });
 

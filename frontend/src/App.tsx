@@ -1,27 +1,34 @@
-import { Navigate, Route, Routes } from "react-router";
-import { RequireAuth } from "./auth/RequireAuth";
-import { AppLayout } from "./components/AppLayout";
-import { AgentsPage } from "./pages/AgentsPage";
-import { ApprovalsPage } from "./pages/ApprovalsPage";
-import { CandidatesPage } from "./pages/CandidatesPage";
-import { LoginPage } from "./pages/LoginPage";
-import { MissionsPage } from "./pages/MissionsPage";
-import { OverviewPage } from "./pages/OverviewPage";
+import { lazy, Suspense } from "react";
+import { Route, Routes } from "react-router";
+import { Loading } from "./components/states";
+
+function LoadFailed() {
+  return (
+    <main role="alert" className="p-4">
+      <p className="mb-3">La page n'a pas pu être chargée. Vérifiez votre connexion.</p>
+      <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+        Recharger
+      </button>
+    </main>
+  );
+}
+const failed = () => ({ default: LoadFailed });
+
+// Two separate bundles: a candidate never downloads the dashboard, and the reverse.
+const DashboardApp = lazy(() =>
+  import("./DashboardApp").then((module) => ({ default: module.DashboardApp })).catch(failed),
+);
+const PortalApp = lazy(() =>
+  import("./portal/PortalApp").then((module) => ({ default: module.PortalApp })).catch(failed),
+);
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route element={<RequireAuth />}>
-        <Route element={<AppLayout />}>
-          <Route index element={<OverviewPage />} />
-          <Route path="approvals/:approvalId?" element={<ApprovalsPage />} />
-          <Route path="agents" element={<AgentsPage />} />
-          <Route path="candidates/:candidateId?" element={<CandidatesPage />} />
-          <Route path="missions/:missionId?" element={<MissionsPage />} />
-        </Route>
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<Loading />}>
+      <Routes>
+        <Route path="/portal/*" element={<PortalApp />} />
+        <Route path="/*" element={<DashboardApp />} />
+      </Routes>
+    </Suspense>
   );
 }

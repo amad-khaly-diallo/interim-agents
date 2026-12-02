@@ -3,6 +3,9 @@ import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import { App } from "../App";
+// Loaded now: the lazy routes of App then resolve at once, whatever the speed of the machine.
+import "../DashboardApp";
+import "../portal/PortalApp";
 import type { AgentAction, Application, Approval, Candidate } from "../api/queries";
 import { createQueryClient } from "../query-client";
 
@@ -74,6 +77,8 @@ export const application = (overrides: Partial<Application> = {}): Application =
   score_explanation: "Profil partiel.",
   status: "pending",
   created_by: "agent:recruiter",
+  booking_invited_at: null,
+  booking_invited_by: null,
   created_at: NOW,
   updated_at: NOW,
   ...overrides,

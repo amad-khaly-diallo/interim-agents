@@ -11,6 +11,7 @@ import {
   type Client,
   type Mission,
 } from "../api/queries";
+import { BookingInvitation } from "../components/BookingInvitation";
 import { SearchField, SelectField } from "../components/fields";
 import { PageHeader } from "../components/PageHeader";
 import { ScoreDetails } from "../components/Score";
@@ -76,6 +77,7 @@ function MissionApplications({ missionId }: { missionId: number }) {
             </div>
             <ScoreDetails score={application.score} explanation={application.score_explanation} />
             <p className="text-sm text-muted">Créée par {authorLabel(application.created_by)}</p>
+            <BookingInvitation application={application} />
           </li>
         ))}
       </ol>

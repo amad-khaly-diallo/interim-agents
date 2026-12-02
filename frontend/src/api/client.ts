@@ -1,18 +1,15 @@
 /**
- * The only HTTP client of the dashboard. Paths, parameters and responses are typed from the
- * API's OpenAPI document (`npm run gen:api`).
+ * HTTP client of the dashboard. Paths, parameters and responses are typed from the API's OpenAPI
+ * document (`npm run gen:api`). The portal routes are left out on purpose: see portal-client.ts.
  */
 import createClient, { type Middleware } from "openapi-fetch";
 import { session } from "../auth/session";
 import { ApiError } from "./errors";
-import type { components, paths } from "./schema";
+import { networkError, TRANSPORT } from "./http";
+import type { PortalPath } from "./portal-client";
+import type { paths } from "./schema";
 
-export type Schemas = components["schemas"];
-
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(
-  /\/+$/,
-  "",
-);
+export { unwrap, type Schemas } from "./http";
 
 const BEARER = "Bearer ";
 
@@ -33,24 +30,8 @@ const authAndErrors: Middleware = {
     }
     throw await ApiError.fromResponse(response);
   },
-  onError({ error }) {
-    // Cancelled by TanStack Query: not a failure.
-    if (error instanceof DOMException && error.name === "AbortError") return error;
-    return new ApiError(0);
-  },
+  onError: networkError,
 };
 
-export const api = createClient<paths>({
-  baseUrl: API_BASE_URL,
-  fetch: (request) => globalThis.fetch(request),
-  credentials: "omit",
-  cache: "no-store", // CVs and contact details must not stay in the disk cache after logout
-});
+export const api = createClient<Omit<paths, PortalPath>>(TRANSPORT);
 api.use(authAndErrors);
-
-/** The middleware throws on every HTTP error: what remains is a success, with a body. */
-export async function unwrap<T>(result: Promise<{ data?: T; response: Response }>): Promise<T> {
-  const { data, response } = await result;
-  if (data === undefined) throw new ApiError(response.status);
-  return data;
-}

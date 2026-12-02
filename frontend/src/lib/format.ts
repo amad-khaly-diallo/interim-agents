@@ -16,6 +16,12 @@ const longDateTime = new Intl.DateTimeFormat("fr-FR", {
   hour: "2-digit",
   minute: "2-digit",
 });
+const weekday = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: PARIS,
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
 const time = new Intl.DateTimeFormat("fr-FR", {
   timeZone: PARIS,
   hour: "2-digit",
@@ -37,6 +43,7 @@ const integer = new Intl.NumberFormat("fr-FR");
 
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
 export const formatLongDateTime = (iso: string) => longDateTime.format(new Date(iso));
+export const formatWeekday = (iso: string) => weekday.format(new Date(iso));
 export const formatTime = (iso: string) => time.format(new Date(iso));
 export const formatTimeWithSeconds = (iso: string) => timeWithSeconds.format(new Date(iso));
 export const formatInteger = (value: number) => integer.format(value);

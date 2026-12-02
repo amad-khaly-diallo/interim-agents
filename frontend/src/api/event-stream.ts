@@ -2,7 +2,7 @@
  * `GET /events/stream` read with fetch(): the browser's EventSource cannot send an Authorization
  * header, and the token must never be in a URL. Reconnects until aborted or refused (401).
  */
-import { API_BASE_URL } from "./client";
+import { API_BASE_URL } from "./http";
 import { SseParser, type SseMessage } from "./sse";
 
 export type StreamStatus = "connecting" | "live" | "reconnecting";

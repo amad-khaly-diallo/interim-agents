@@ -39,4 +39,40 @@ export default defineConfig([
       ],
     },
   },
+  // The two sessions must never meet: each client, each session, each side.
+  {
+    files: ["src/portal/**", "src/api/portal-*"],
+    ignores: ["**/*.test.*"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "(/auth/|/client$|/queries$|/use-event-stream$|/event-stream$|/pages/)",
+              message: "Le portail public n'utilise ni la session ni le client du dashboard.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/pages/**", "src/components/**", "src/auth/**", "src/api/**"],
+    ignores: ["**/*.test.*", "src/api/portal-*"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "(/portal/|/portal-(client|queries)$)",
+              allowTypeImports: true,
+              message: "Le dashboard n'utilise ni la session ni le client du portail public.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

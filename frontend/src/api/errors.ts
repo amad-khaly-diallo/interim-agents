@@ -1,3 +1,11 @@
+/** `loc` of a validation error: ["body", "email"] or ["body", "skills", 0]. */
+function bodyField(item: unknown): string[] {
+  if (typeof item !== "object" || item === null || !("loc" in item)) return [];
+  if (!Array.isArray(item.loc)) return [];
+  const [source, field] = item.loc as unknown[];
+  return source === "body" && typeof field === "string" ? [field] : [];
+}
+
 /** Every failure of the API, with a French message the recruiter can act on. */
 export class ApiError extends Error {
   /** HTTP status, or 0 when the API could not be reached. */
@@ -5,37 +13,44 @@ export class ApiError extends Error {
   /** `detail` of the API (English, unverified text: display as plain text only). */
   readonly detail: string | null;
   readonly retryAfterSeconds: number | null;
+  /** Names of the body fields refused by a 422. */
+  readonly invalidFields: string[];
 
   constructor(
     status: number,
     detail: string | null = null,
     retryAfterSeconds: number | null = null,
+    invalidFields: string[] = [],
   ) {
     super(`API error ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.invalidFields = invalidFields;
   }
 
   static async fromResponse(response: Response): Promise<ApiError> {
     let detail: string | null = null;
+    let invalidFields: string[] = [];
     try {
       const body: unknown = await response.json();
-      // On a 422, `detail` is a list of validation errors that echoes the input: not displayed.
+      // On a 422, `detail` is a list of validation errors that echoes the input: only the
+      // names of the fields are kept.
       if (typeof body === "object" && body !== null && "detail" in body) {
         detail = typeof body.detail === "string" ? body.detail : null;
+        if (Array.isArray(body.detail)) invalidFields = body.detail.flatMap(bodyField);
       }
     } catch {
       // Not JSON (e.g. a proxy error page): the status is enough.
     }
     const retryAfter = response.headers.get("Retry-After");
     const seconds = retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
-    return new ApiError(response.status, detail, seconds);
+    return new ApiError(response.status, detail, seconds, invalidFields);
   }
 }
 
-/** `detail` values of POST /approvals/{id}/approve|reject (backend/app/services/approvals.py). */
+/** `detail` of the 409 answers. Approvals: backend/app/services/approvals.py. */
 const CONFLICT_MESSAGES: Record<string, string> = {
   "Approval already decided": "Cette demande a déjà été traitée.",
   "Slot already booked": "Le créneau a été réservé entre-temps.",
@@ -51,6 +66,9 @@ const CONFLICT_MESSAGES: Record<string, string> = {
   "Mission no longer exists": "La mission n'existe plus.",
   "Mission is no longer open": "La mission n'est plus ouverte.",
   "Applications changed meanwhile": "Les candidatures ont changé entre-temps.",
+  // POST /applications/{id}/booking-invitation
+  "Application must be pending or shortlisted, without a scheduled interview, to invite to book":
+    "La candidature doit être à étudier ou présélectionnée, sans entretien déjà programmé, pour inviter à réserver.",
 };
 
 const FAILED_PREFIX = "Approval failed: ";
@@ -68,17 +86,21 @@ function conflictMessage(detail: string | null): string {
   return translateFailure(detail);
 }
 
-function rateLimitMessage(seconds: number | null): string {
+export function rateLimitMessage(seconds: number | null): string {
   // Retry-After is only readable if the API lists it in Access-Control-Expose-Headers.
   if (seconds === null) return "Trop de tentatives. Réessayez dans quelques minutes.";
   if (seconds < 60) return `Trop de tentatives. Réessayez dans ${seconds} s.`;
   return `Trop de tentatives. Réessayez dans ${Math.ceil(seconds / 60)} min.`;
 }
 
-/** After a lost answer, the decision may or may not have been executed: never claim either. */
-export function decisionErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
-    return "Résultat inconnu : la réponse de l'API n'est pas arrivée. Vérifiez le statut de la demande avant de recommencer.";
+/** The answer was lost: the write may or may not have been executed. */
+export const isUnknownResult = (error: unknown) =>
+  error instanceof ApiError && (error.status === 0 || error.status >= 500);
+
+/** After a lost answer, never claim that the action was executed, nor that it was not. */
+export function decisionErrorMessage(error: unknown, toCheck = "le statut de la demande"): string {
+  if (isUnknownResult(error)) {
+    return `Résultat inconnu : la réponse de l'API n'est pas arrivée. Vérifiez ${toCheck} avant de recommencer.`;
   }
   return errorMessage(error);
 }

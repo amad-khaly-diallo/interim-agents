@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { session } from "../auth/session";
+import { portalSession } from "../portal/portal-session";
 
 // jsdom may not implement modal dialogs.
 if (!("showModal" in HTMLDialogElement.prototype)) {
@@ -15,8 +16,10 @@ if (!("showModal" in HTMLDialogElement.prototype)) {
   });
 }
 window.scrollTo = () => {};
+Element.prototype.scrollIntoView = () => {};
 
 afterEach(() => {
   cleanup();
   session.end("logout");
+  portalSession.leave();
 });
