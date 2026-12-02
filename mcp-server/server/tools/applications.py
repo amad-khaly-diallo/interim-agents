@@ -1,16 +1,12 @@
 """Application tools: record the score given by the agent."""
 
-import logging
 from typing import Annotated, Any
 
-from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from server.api_client import ApiClient, ApiError
+from server.api_client import ApiClient
 from server.tools.base import ToolSpec
-
-logger = logging.getLogger(__name__)
 
 TOOL = "score_application"
 
@@ -36,7 +32,24 @@ def _score_factory(api: ApiClient):
         ],
     ) -> dict[str, Any]:
         body = {"score": score, "score_explanation": score_explanation}
-        try:
+        # Look up first (rather than POST then 409): the journal only shows real errors.
+        found = await api.request(
+            "GET",
+            "/applications",
+            tool=TOOL,
+            resource="Candidature",
+            params={"candidate_id": candidate_id, "mission_id": mission_id, "limit": 1},
+        )
+        # Never patch an application that is not exactly (candidate, mission).
+        existing = next(
+            (
+                a
+                for a in found.json()
+                if a.get("candidate_id") == candidate_id and a.get("mission_id") == mission_id
+            ),
+            None,
+        )
+        if existing is None:
             response = await api.request(
                 "POST",
                 "/applications",
@@ -44,31 +57,10 @@ def _score_factory(api: ApiClient):
                 resource="Candidature",
                 json={"candidate_id": candidate_id, "mission_id": mission_id, **body},
             )
-        except ApiError as exc:
-            if exc.status != 409:
-                raise
-            # Already applied to this mission: update the score of the existing application.
-            found = await api.request(
-                "GET",
-                "/applications",
-                tool=TOOL,
-                resource="Candidature",
-                params={"candidate_id": candidate_id, "mission_id": mission_id, "limit": 1},
-            )
-            matches = [
-                a
-                for a in found.json()
-                if a.get("candidate_id") == candidate_id and a.get("mission_id") == mission_id
-            ]
-            if not matches:
-                # Never patch an application that is not exactly (candidate, mission).
-                logger.warning("score_application: no matching application after 409")
-                raise ToolError(
-                    "Candidature introuvable pour ce candidat et cette mission."
-                ) from None
+        else:
             response = await api.request(
                 "PATCH",
-                f"/applications/{matches[0]['id']}",
+                f"/applications/{existing['id']}",
                 tool=TOOL,
                 resource="Candidature",
                 json=body,
@@ -93,8 +85,7 @@ SCORE_APPLICATION = ToolSpec(
         "jour sa note. "
         "La note se fonde UNIQUEMENT sur les compétences, certifications, disponibilité et "
         "expérience au regard de la mission ; JAMAIS sur l'âge, le sexe, l'origine, le nom, "
-        "l'adresse ou toute autre caractéristique personnelle. La ville sert uniquement à "
-        "évaluer la mobilité / le trajet vers la mission, jamais comme critère en soi. "
+        "le lieu de résidence, la distance ou toute autre caractéristique personnelle. "
         "L'explication cite les critères "
         "retenus. Un humain relit chaque note. "
         "Cet outil n'accepte ni ne rejette un candidat et ne le contacte pas. "

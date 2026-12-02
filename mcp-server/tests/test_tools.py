@@ -7,6 +7,7 @@ import pytest
 import respx
 from mcp import Client
 
+from server.tools import TOOLS
 from tests.conftest import API, TOKENS, make_server
 from tests.helpers import assert_agent_headers, body, text
 
@@ -156,6 +157,7 @@ SCORE_ARGS = {
 
 @respx.mock
 async def test_score_application_creates():
+    respx.get(f"{API}/applications").mock(return_value=httpx.Response(200, json=[]))
     route = respx.post(f"{API}/applications").mock(
         return_value=httpx.Response(201, json=APPLICATION)
     )
@@ -168,10 +170,8 @@ async def test_score_application_creates():
 
 
 @respx.mock
-async def test_score_application_conflict_updates_existing():
-    respx.post(f"{API}/applications").mock(
-        return_value=httpx.Response(409, json={"detail": "Already applied"})
-    )
+async def test_score_application_updates_existing_without_post():
+    post = respx.post(f"{API}/applications")
     get = respx.get(f"{API}/applications").mock(
         return_value=httpx.Response(200, json=[APPLICATION])
     )
@@ -191,6 +191,7 @@ async def test_score_application_conflict_updates_existing():
         "score_explanation": SCORE_ARGS["score_explanation"],
     }
     assert result.structured_content["application_id"] == 12
+    assert not post.called
 
 
 @pytest.mark.parametrize("bad", [{"score": 101}, {"score": -1}, {"score_explanation": ""}])
@@ -419,8 +420,14 @@ async def test_score_application_conflict_never_patches_another_application():
     patch = respx.patch(url__regex=rf"{API}/applications/\d+")
     result = await call("recruiter", "score_application", SCORE_ARGS)
     assert result.is_error
-    assert "introuvable" in text(result)
+    assert "Already applied" in text(result)
     assert not patch.called
+
+
+def test_scoring_never_relies_on_residence():
+    description = TOOLS["score_application"].description
+    assert "le lieu de résidence" in description
+    assert "trajet" not in description
 
 
 @respx.mock
