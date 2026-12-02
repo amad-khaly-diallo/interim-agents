@@ -56,6 +56,12 @@ describe("booking invitation", () => {
     ]);
   });
 
+  it("shows a used invitation and lets the recruiter invite again", async () => {
+    setup({ status: "pending", booking_invitation_used_at: "2026-12-02T09:00:00Z" });
+    expect(await screen.findByText(/close le .* ne sert qu'une fois/)).toBeInTheDocument();
+    expect(await button("Inviter à réserver")).toBeInTheDocument();
+  });
+
   it("ignores the second click of a double click, and sends only once", async () => {
     let respond: (response: Response) => void = () => {};
     const writes = setup({}, () => new Promise<Response>((resolve) => (respond = resolve)));

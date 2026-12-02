@@ -47,12 +47,17 @@
   43 tests vitest, vérifié dans le navigateur contre la vraie API (base jetable). Relu par security-reviewer :
   pas de décision différée hors ligne, double clic neutralisé, exclus d'une proposition affichés.
   `score_application` cherche avant de créer (plus de fausse erreur) ; lieu de résidence retiré des critères.
+- 2026-12-02 : **portail candidat** (`/portal`, `/portal/suivi`) : candidature avec consentement, lien personnel (seule
+  l'empreinte du token est stockée), invitation à réserver par un HUMAIN uniquement, à usage unique, créneaux façon
+  Doctolib. Parcours complet vérifié dans le navigateur (avant les corrections de sécurité ci-après). Relu par
+  security-reviewer : corps limité à 256 Ko, limiteurs, missions d'agents jamais publiées, effacement RGPD étendu au
+  journal, étape neutre après l'entretien. 726 tests backend, 78 frontend, 133 MCP.
 
 ## En cours
 - (rien)
 
 ## Prochaines étapes
-1. Portail candidat public (`/portal`) : dépôt de CV, puis réservation de créneau.
+1. n8n : workflow « CV reçu » (candidature portail → agent Recruteur → notification).
 2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
 3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`), borne `/kiosk`.
 4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
@@ -60,6 +65,11 @@
    `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens
+- Portail, AVANT mise en ligne : `FORWARDED_ALLOW_IPS` = IP de Caddy (jamais `*`), HTTPS, `frame-ancestors`, notice RGPD
+  complète, vérification d'email, anti-robot. Le 409 révèle qu'un email est connu. CV PDF non géré (texte seulement).
+- Ne PAS lancer `scripts/purge_portal.py --apply` : le consentement est sur `portal_accesses`, la purge effacerait la
+  preuve alors que le CV reste. Déplacer ces colonnes sur `applications` d'abord.
+- Dashboard : « Inviter » reste proposé si la mission vient d'un agent ou est fermée (le candidat ne pourra pas réserver).
 - Scores variables d'une session à l'autre (candidat #62 : 85 à 95) : comparer dans une même session.
 - Dashboard : alerte de manipulation déduite d'une phrase (un booléen API serait plus fiable) ; l'auteur de la note
   n'est pas enregistré (« Créée par » = auteur de la candidature) ; « Valider » actif avant la fin du chargement du contexte.

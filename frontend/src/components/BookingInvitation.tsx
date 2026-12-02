@@ -19,7 +19,12 @@ const ACTIONS: Record<InvitationAction, { confirm: string; effect: string }> = {
 
 /** Whether the candidate may book an interview on the portal, and the human decision to allow it. */
 export function BookingInvitation({ application }: { application: Application }) {
-  const { status, booking_invited_at: invitedAt, booking_invited_by: invitedBy } = application;
+  const {
+    status,
+    booking_invited_at: invitedAt,
+    booking_invited_by: invitedBy,
+    booking_invitation_used_at: usedAt, // single use: cleared once booked, or on a rejection
+  } = application;
   const [asked, setAsked] = useState<InvitationAction | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -33,7 +38,7 @@ export function BookingInvitation({ application }: { application: Application })
   };
   const invitation = useBookingInvitation(application.id, close);
 
-  if (application.created_by !== "portal" && invitedAt === null) {
+  if (application.created_by !== "portal" && invitedAt === null && usedAt === null) {
     return (
       <p className="text-sm text-muted">
         Réservation en ligne impossible : seules les candidatures déposées sur le portail ont un
@@ -55,7 +60,9 @@ export function BookingInvitation({ application }: { application: Application })
       <p role="status" className="text-sm">
         Invitation à réserver un entretien :{" "}
         {invitedAt === null
-          ? "aucune."
+          ? usedAt === null
+            ? "aucune."
+            : `close le ${formatDateTime(usedAt)} (une invitation ne sert qu'une fois).`
           : `ouverte le ${formatDateTime(invitedAt)}${
               invitedBy === null ? "" : ` par ${authorLabel(invitedBy)}`
             }.`}

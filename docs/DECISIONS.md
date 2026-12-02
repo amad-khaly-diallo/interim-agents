@@ -87,3 +87,11 @@ pourrait devenir du contexte de confiance. Consigne de prompt + binaire remplac�
 Confirmation en deux temps, pas d'envoi différé (`networkMode: "always"`), double clic ignoré, « résultat inconnu »
 si la réponse se perd, candidats exclus affichés. Pourquoi : une validation humaine qu'on déclenche sans le savoir
 n'en est pas une. Contenus des agents et CV : texte React uniquement, jamais de HTML ni de markdown.
+
+## 2026-12-02 · Portail : lien secret sans compte, invitation humaine à usage unique
+Token aléatoire de 256 bits dans le fragment de l'URL, envoyé en en-tête, stocké en SHA-256. Un agent peut présélectionner,
+seul un humain ouvre la réservation (revérifié sous verrou). Écarté : compte + mot de passe (données en plus à protéger).
+
+## 2026-12-02 · Rien de ce que fait un agent n'est public sans humain
+Les missions créées par un agent fonctionnent en interne mais n'apparaissent jamais sur le portail. Pourquoi : un CV piégé
+pourrait sinon publier un texte sur Internet. Le portail n'annonce aucune décision : un humain la communique.

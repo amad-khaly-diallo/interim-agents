@@ -43,6 +43,7 @@ Agent → **outil MCP** → **API** → base. L'API :
 | `missions` | id, client_id, title, sector, start_date, end_date, positions, required_skills[], status |
 | `candidates` | id, first_name, last_name, email, phone, city, skills[], certifications[], availability, cv_text, status |
 | `applications` | id, candidate_id, mission_id, score (0–100), score_explanation, status, created_by (agent/humain) |
+| `portal_accesses` | id, application_id, token_hash, expires_at, consent_at, consent_version |
 | `slots` | id, starts_at, ends_at, recruiter, is_booked |
 | `interviews` | id, application_id, slot_id, status, booked_via (`portal` / `agent`) |
 | `agent_actions` | id, agent, tool, input_json, output_json, status, duration_ms, tokens, created_at |

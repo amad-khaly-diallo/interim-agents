@@ -118,6 +118,8 @@ export function errorMessage(error: unknown): string {
       return "Cet élément n'existe pas ou a été supprimé.";
     case 409:
       return conflictMessage(error.detail);
+    case 413:
+      return "Les données envoyées sont trop volumineuses.";
     case 422:
       return "L'API a refusé les données envoyées.";
     case 429:

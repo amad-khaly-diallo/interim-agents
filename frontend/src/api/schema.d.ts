@@ -530,7 +530,7 @@ export interface paths {
     };
     /**
      * List Open Missions
-     * @description Open missions not finished yet. Never the client nor the author.
+     * @description Open missions not finished yet, created by a human. Never the client nor the author.
      */
     get: operations["list_open_missions_portal_missions_get"];
     put?: never;
@@ -554,7 +554,8 @@ export interface paths {
      * Submit Application
      * @description The token is returned once and cannot be recovered.
      *
-     *     Only well-formed submissions count towards the limit: a typo must not lock someone out.
+     *     5 well-formed submissions per hour (a typo must not lock someone out), and 30 attempts per
+     *     hour whatever their content (`app.request_limits`).
      */
     post: operations["submit_application_portal_applications_post"];
     delete?: never;
@@ -695,6 +696,8 @@ export interface components {
       booking_invited_at: string | null;
       /** Booking Invited By */
       booking_invited_by: string | null;
+      /** Booking Invitation Used At */
+      booking_invitation_used_at: string | null;
       /**
        * Created At
        * Format: date-time
