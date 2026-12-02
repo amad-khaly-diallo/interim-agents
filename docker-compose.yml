@@ -1,5 +1,18 @@
-# Les services backend, mcp-server, openclaw, frontend et robot seront ajoutés
-# au fur et à mesure du développement.
+# Les services openclaw, frontend et robot seront ajoutés au fur et à mesure du développement.
+#
+# Trois réseaux, pour que la règle « agent -> MCP -> API -> base » soit aussi vraie au niveau réseau :
+#   data   : postgres <-> backend
+#   api    : backend <-> mcp-server, n8n
+#   agents : mcp-server <-> openclaw (OpenClaw ne peut joindre ni l'API ni la base)
+# Chaque service ne reçoit que SES variables (pas de env_file global).
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -10,6 +23,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - "127.0.0.1:5432:5432"   # accessible uniquement depuis la machine
+    networks: [data]
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,6 +31,65 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  backend:
+    <<: *hardening
+    build: ./backend
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      # Mot de passe sans caractère spécial d'URL (@ : / #), sinon l'encoder.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DASHBOARD_ADMIN_EMAIL: ${DASHBOARD_ADMIN_EMAIL:-}
+      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_TTL_MINUTES: ${JWT_TTL_MINUTES:-480}
+      AGENT_TOKEN_ORCHESTRATOR: ${AGENT_TOKEN_ORCHESTRATOR:-}
+      AGENT_TOKEN_RECRUITER: ${AGENT_TOKEN_RECRUITER:-}
+      AGENT_TOKEN_SCHEDULER: ${AGENT_TOKEN_SCHEDULER:-}
+      AGENT_TOKEN_FOLLOWUP: ${AGENT_TOKEN_FOLLOWUP:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [data, api]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  mcp-server:
+    <<: *hardening
+    build: ./mcp-server
+    environment:
+      API_BASE_URL: http://backend:8000
+      API_TIMEOUT_SECONDS: ${API_TIMEOUT_SECONDS:-10}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8100"
+      MCP_ALLOWED_HOSTS: "mcp-server:*"
+      # Entrants (OpenClaw -> MCP) : les seuls qu'OpenClaw connaîtra.
+      MCP_TOKEN_ORCHESTRATOR: ${MCP_TOKEN_ORCHESTRATOR:-}
+      MCP_TOKEN_RECRUITER: ${MCP_TOKEN_RECRUITER:-}
+      MCP_TOKEN_SCHEDULER: ${MCP_TOKEN_SCHEDULER:-}
+      MCP_TOKEN_FOLLOWUP: ${MCP_TOKEN_FOLLOWUP:-}
+      # Sortants (MCP -> API) : ne quittent jamais mcp-server et backend.
+      AGENT_TOKEN_ORCHESTRATOR: ${AGENT_TOKEN_ORCHESTRATOR:-}
+      AGENT_TOKEN_RECRUITER: ${AGENT_TOKEN_RECRUITER:-}
+      AGENT_TOKEN_SCHEDULER: ${AGENT_TOKEN_SCHEDULER:-}
+      AGENT_TOKEN_FOLLOWUP: ${AGENT_TOKEN_FOLLOWUP:-}
+    # Aucun port publié : joignable seulement par les conteneurs du réseau « agents ».
+    networks: [api, agents]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8100/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
 
   n8n:
     image: n8nio/n8n:latest
@@ -28,8 +101,14 @@ services:
       N8N_SECURE_COOKIE: "false"   # dev local en http ; à retirer derrière HTTPS
     ports:
       - "127.0.0.1:5678:5678"
+    networks: [api]
     volumes:
       - n8n_data:/home/node/.n8n
+
+networks:
+  data:
+  api:
+  agents:
 
 volumes:
   postgres_data:

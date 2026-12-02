@@ -53,7 +53,8 @@ Statuts candidat : `new → screened → shortlisted → interview → placed / 
 
 ## Catalogue des outils MCP
 Un serveur MCP par agent dans un seul process (`mcp-server/`) : `/<agent>/mcp`, chacun avec seulement
-ses outils ; Bearer = `AGENT_TOKEN_<AGENT>` de cet agent, réutilisé vers l'API avec `X-Agent-Tool`.
+ses outils. Entrée : Bearer `MCP_TOKEN_<AGENT>` (le seul secret connu d'OpenClaw). Sortie vers l'API :
+`AGENT_TOKEN_<AGENT>` + `X-Agent-Tool`. Réseaux Docker `data` / `api` / `agents` : OpenClaw ne joint que MCP.
 Le texte écrit par un candidat est renvoyé dans `<untrusted_data field="...">` (échappé) ; les CV sont
 pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
 
@@ -63,17 +64,18 @@ pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
 | `get_candidate(candidate_id)` | GET /candidates/{id} | Recruteur, Orchestrateur, Suivi | non | fait |
 | `score_application(candidate_id, mission_id, score, score_explanation)` | POST /applications, sinon GET + PATCH | Recruteur | non (note relue par un humain) | fait |
 | `list_open_missions(sector?, limit, offset)` | GET /missions?status=open | Recruteur, Orchestrateur | non | fait |
-| `create_mission(...)` | POST /missions | Orchestrateur | non | à faire |
+| `list_clients(sector?, limit, offset)` | GET /clients | Orchestrateur | non | fait |
+| `create_mission(...)` | POST /missions | Orchestrateur | non | fait |
 | `list_free_slots(start, end, limit)` | GET /slots?free_only=true | Planificateur, Orchestrateur | non | fait |
 | `book_interview(application_id, slot_id)` | POST /interviews → 202 | Planificateur | **oui → approval** | fait |
-| `send_candidate_message(candidate_id, text)` | POST /candidates/{id}/messages → 202 | Suivi | **oui → approval** | à faire |
-| `propose_candidates_to_client(mission_id, ids)` | POST /missions/{id}/proposals → 202 | Orchestrateur | **oui → approval** | à faire |
+| `send_candidate_message(candidate_id, text)` | POST /candidates/{id}/messages → 202 | Suivi | **oui → approval** | fait |
+| `propose_candidates_to_client(mission_id, candidate_ids)` | POST /missions/{id}/proposals → 202 | Orchestrateur | **oui → approval** | fait |
 | `robot_command(command, payload)` | (route robot à créer) | Orchestrateur | non | à faire |
 
 ## Agents
 | Agent | Rôle | Outils MCP | LLM |
 |---|---|---|---|
-| Orchestrateur | Comprend la demande, découpe, délègue, synthétise | lecture + `create_mission`, `propose_candidates_to_client`, `robot_command` | puissant |
+| Orchestrateur | Comprend la demande, découpe, délègue, synthétise | lecture + `list_clients`, `create_mission`, `propose_candidates_to_client`, `robot_command` | puissant |
 | Recruteur | Cherche et note les candidats, explique le score | `search_candidates`, `get_candidate`, `score_application`, `list_open_missions` | puissant (Ollama possible en local pour les CV) |
 | Planificateur | Trouve et réserve des créneaux | `list_free_slots`, `book_interview` | léger |
 | Suivi | Relances, dossiers, messages | `get_candidate`, `send_candidate_message` | léger |

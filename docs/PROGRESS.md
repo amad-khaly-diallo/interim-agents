@@ -32,22 +32,28 @@
   « réservé »). Texte de tiers dans `<untrusted_data>` (NFKC, invisibles retirés, échappé). En-têtes
   `Authorization` + `X-Agent-Tool` vers l'API. 104 tests (API simulée respx, alignement avec
   `permissions.py`). Relu par security-reviewer. Recherche SDK : `docs/research/mcp-python-sdk.md`.
+- 2026-12-02 : tokens entrants `MCP_TOKEN_*` séparés des `AGENT_TOKEN_*` ; outils `list_clients`,
+  `create_mission`, `propose_candidates_to_client`, `send_candidate_message` ; `backend` et `mcp-server`
+  dans docker-compose (non-root, lecture seule, réseaux `data`/`api`/`agents`). Chaîne MCP → API → base
+  vérifiée en Docker sur une pile jetable. Relu par security-reviewer, d'où côté API : candidat refusé non
+  proposable, score et ids dans le résumé de proposition, anti-doublon + 10 missions/24 h par agent.
 
 ## En cours
 - (rien)
 
 ## Prochaines étapes
-1. OpenClaw (voir `docs/research/openclaw.md`) : délégation native, MCP streamable-http vers
-   `http://mcp-server:8100/<agent>/mcp`, Telegram allowlist. **Avant de brancher** : tokens entrants MCP
-   distincts (`MCP_TOKEN_<AGENT>`, nouveaux secrets à créer par l'utilisateur) pour que les `AGENT_TOKEN_*`
-   ne quittent pas le conteneur mcp-server ; refuser `exec`/`process` (ou sandbox) à l'orchestrateur,
-   qui lit des CV. Service `mcp-server` dans docker-compose (port non publié, `MCP_ALLOWED_HOSTS=mcp-server:*`).
-2. Outils MCP restants : `create_mission`, `send_candidate_message`, `propose_candidates_to_client`, `robot_command`.
+1. **Utilisateur** : choisir le fournisseur LLM, créer le bot Telegram, remplir `.env` (4 `MCP_TOKEN_*`, clé
+   LLM, `TELEGRAM_BOT_TOKEN`). Sans cela, OpenClaw ne peut pas être testé en vrai.
+2. OpenClaw (voir `docs/research/openclaw.md`) : délégation native, MCP streamable-http vers
+   `http://mcp-server:8100/<agent>/mcp`, Telegram allowlist, réseau `agents` UNIQUEMENT, refuser
+   `exec`/`process` (ou sandbox) à l'orchestrateur, qui lit des CV.
 3. Frontend : dashboard (SSE via fetch streaming, texte brut partout, file des validations), puis portail.
 4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
-5. Multi-agents, deux LLM, robot, déploiement VPS (uvicorn `--proxy-headers`, `APP_ENV=production`), vidéo.
+5. Multi-agents, deux LLM, robot (+ outil `robot_command`), déploiement VPS (uvicorn `--proxy-headers`,
+   `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens
+- n8n : image `latest` à épingler et à durcir au moment des workflows.
 - MCP : refus côté MCP (validation, 401) seulement dans les logs serveur, pas dans `agent_actions` ;
   pas de limite de débit ; pseudonymisation par regex « au mieux ».
 - Missions : détecter les critères discriminatoires (âge, sexe, origine) avant scoring.

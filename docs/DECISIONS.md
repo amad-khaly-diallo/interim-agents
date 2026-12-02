@@ -59,3 +59,13 @@ OpenClaw (`tools.allow` sur un outil MCP non documenté).
 (nom, contacts, date de naissance, âge, NIR, adresse). Tout texte venu d'un tiers est renvoyé dans
 `<untrusted_data>` échappé (NFKC, invisibles retirés). Pourquoi : AI Act (pas de nom ni d'âge au
 scoring), injection de prompt. Limite : regex « best effort », un humain relit chaque note.
+
+## 2026-12-02 · Deux tokens par agent et trois réseaux Docker
+`MCP_TOKEN_*` (OpenClaw → MCP) et `AGENT_TOKEN_*` (MCP → API), tous différents ; réseaux `data`, `api`,
+`agents`. Pourquoi : si OpenClaw est compromis, il ne peut pas appeler l'API en direct et contourner la
+pseudonymisation des outils ; il n'a ni le token ni la route réseau. Écarté : un token unique par agent.
+
+## 2026-12-02 · `create_mission` : direct mais freiné côté serveur
+Un agent crée une mission sans validation (rien n'est envoyé, un humain valide toute suite), mais l'API
+refuse les doublons et plus de 10 missions par 24 h. Pourquoi : un CV piégé pourrait faire boucler l'agent ;
+un prompt n'est pas un contrôle. Écarté : mission en brouillon à ouvrir à la main (casse la fluidité).
