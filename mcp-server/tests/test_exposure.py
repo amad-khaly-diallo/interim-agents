@@ -12,8 +12,16 @@ from tests.conftest import make_server
 EXPECTED = {
     "recruiter": {"search_candidates", "get_candidate", "list_open_missions", "score_application"},
     "scheduler": {"list_free_slots", "book_interview"},
-    "orchestrator": {"search_candidates", "get_candidate", "list_open_missions", "list_free_slots"},
-    "followup": {"get_candidate"},
+    "orchestrator": {
+        "search_candidates",
+        "get_candidate",
+        "list_open_missions",
+        "list_free_slots",
+        "list_clients",
+        "create_mission",
+        "propose_candidates_to_client",
+    },
+    "followup": {"get_candidate", "send_candidate_message"},
 }
 PERMISSIONS = Path(__file__).resolve().parents[2] / "backend" / "app" / "permissions.py"
 
@@ -30,8 +38,17 @@ async def test_each_agent_sees_exactly_its_tools(agent):
         assert tool.annotations.read_only_hint is (spec.routes[0][0] == "GET")
 
 
-def test_book_interview_is_not_read_only_nor_idempotent():
-    annotations = TOOLS["book_interview"].annotations
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "book_interview",
+        "create_mission",
+        "propose_candidates_to_client",
+        "send_candidate_message",
+    ],
+)
+def test_write_tools_are_not_read_only_nor_idempotent(tool):
+    annotations = TOOLS[tool].annotations
     assert annotations.read_only_hint is False
     assert annotations.idempotent_hint is False
 

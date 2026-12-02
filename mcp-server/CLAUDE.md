@@ -20,9 +20,11 @@ mcp-server/
     untrusted.py        # wrap_untrusted : balises <untrusted_data> + échappement
     tools/
       __init__.py       # TOOLS, AGENT_TOOLS (qui voit quoi), TOOL_ROUTES (routes appelées)
-      base.py           # ToolSpec (outil écrit une fois, enregistré sur plusieurs serveurs)
+      base.py           # ToolSpec (outil écrit une fois, enregistré sur plusieurs serveurs), pending_approval
       candidates.py     # search_candidates, get_candidate
-      missions.py       # list_open_missions
+      missions.py       # list_open_missions, create_mission, propose_candidates_to_client
+      clients.py        # list_clients (id, nom, secteur seulement)
+      messages.py       # send_candidate_message
       applications.py   # score_application
       scheduling.py     # list_free_slots, book_interview
   tests/                # pytest, API simulée avec respx (aucun réseau, aucune base)
@@ -33,22 +35,22 @@ mcp-server/
 |---|---|
 | `/recruiter/mcp` | search_candidates, get_candidate, list_open_missions, score_application |
 | `/scheduler/mcp` | list_free_slots, book_interview |
-| `/orchestrator/mcp` | search_candidates, get_candidate, list_open_missions, list_free_slots |
-| `/followup/mcp` | get_candidate |
+| `/orchestrator/mcp` | search_candidates, get_candidate, list_open_missions, list_free_slots, list_clients, create_mission, propose_candidates_to_client |
+| `/followup/mcp` | get_candidate, send_candidate_message |
 
 - `AGENT_TOOLS` doit rester aligné sur `backend/app/permissions.py` : le test
   `tests/test_exposure.py` vérifie que chaque route de `TOOL_ROUTES` est autorisée pour l'agent.
-- Un agent dont le token est vide, contient `change-me` ou fait moins de 32 caractères n'est pas
-  monté (avertissement au démarrage, sans afficher le token).
+- Un agent dont l'un des deux tokens (entrant, sortant) est vide, contient `change-me`, fait moins
+  de 32 caractères ou est réutilisé ailleurs n'est pas monté (avertissement au démarrage, sans afficher le token).
 - Le lifespan de l'app hôte entre `server.session_manager.run()` de chaque serveur
   (`AsyncExitStack`) : les lifespans des sous-apps montées ne tournent pas.
 
 ## Authentification
-- **Entrante** (agent -> MCP) : `Authorization: Bearer <AGENT_TOKEN_<AGENT>>`, le token de CET
+- **Entrante** (agent -> MCP) : `Authorization: Bearer <MCP_TOKEN_<AGENT>>`, le token de CET
   agent (`hmac.compare_digest`), sinon 401 `{"detail": "Unauthorized"}` (journalisé sans token).
   Refus par défaut : tout chemin exige le token, sauf exactement `GET`/`HEAD /health` (chemin de
   routage, sans `root_path`). Les connexions WebSocket sont refusées.
-- **Sortante** (MCP -> API) : le même token + `X-Agent-Tool: <outil>` (journalisé dans `agent_actions`).
+- **Sortante** (MCP -> API) : `AGENT_TOKEN_<AGENT>`, qu'OpenClaw ne connaît jamais, + `X-Agent-Tool: <outil>` (journalisé dans `agent_actions`).
 - Protection DNS rebinding du SDK (`TransportSecuritySettings`) : Host autorisés `localhost:*`,
   `127.0.0.1:*`, `[::1]:*` + `MCP_ALLOWED_HOSTS` (ex. `mcp-server:*` en Docker) ; sinon 421.
   Origin navigateur autorisée : `http://localhost:*` / `127.0.0.1` uniquement (sinon 403).
@@ -68,7 +70,7 @@ mcp-server/
   d'une mission, nom du recruteur d'un créneau, `detail` d'erreur 409/422 de l'API, et
   `score_explanation` si un outil la renvoie) passe par `wrap_untrusted(value, field)` : NFKC,
   retrait des caractères invisibles (catégorie Cf, tags, sélecteurs de variante), échappement.
-- `book_interview` : toute réponse autre que 202 + `approval_id` est une erreur (jamais « booked »).
+- Outils sensibles : passer par `pending_approval(...)`. Toute réponse autre que 202 + `approval_id` est une erreur (jamais présentée comme faite).
 - Déclarer les routes appelées dans `ToolSpec.routes`, ajouter l'outil à `TOOLS` / `AGENT_TOOLS`.
 - Erreurs API : lever `ApiError`/`ToolError` via `api_client` (message court, sans token ni URL).
 - Chaque nouvel outil est ajouté au catalogue de `docs/architecture.md`.
@@ -87,4 +89,4 @@ uv run python -m server
 npx @modelcontextprotocol/inspector
 ```
 Transport « Streamable HTTP », URL `http://localhost:8100/recruiter/mcp` (ou `/scheduler/mcp`…),
-en-tête `Authorization: Bearer <valeur de AGENT_TOKEN_RECRUITER>` (token de l'agent de l'URL).
+en-tête `Authorization: Bearer <valeur de MCP_TOKEN_RECRUITER>` (token de l'agent de l'URL).

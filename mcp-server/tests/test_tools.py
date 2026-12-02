@@ -275,6 +275,120 @@ async def test_book_interview_pending_approval():
     assert "Rien n'est réservé" in data["message"] and "approval #42" in data["message"]
 
 
+SENSITIVE_CALLS = [
+    ("scheduler", "book_interview", {"application_id": 12, "slot_id": 4}, "/interviews"),
+    (
+        "orchestrator",
+        "propose_candidates_to_client",
+        {"mission_id": 3, "candidate_ids": [7, 8]},
+        "/missions/3/proposals",
+    ),
+    (
+        "followup",
+        "send_candidate_message",
+        {"candidate_id": 7, "text": "Bonjour, il manque un document."},
+        "/candidates/7/messages",
+    ),
+]
+
+
+@pytest.mark.parametrize(("agent", "tool", "args", "path"), SENSITIVE_CALLS[1:])
+@respx.mock
+async def test_sensitive_tools_return_a_pending_approval(agent, tool, args, path):
+    route = respx.post(f"{API}{path}").mock(
+        return_value=httpx.Response(202, json={"approval_id": 42})
+    )
+    result = await call(agent, tool, args)
+    assert not result.is_error
+    request = route.calls.last.request
+    assert_agent_headers(request, agent, tool)
+    assert body(request) == {k: v for k, v in args.items() if k in ("candidate_ids", "text")}
+    data = result.structured_content
+    assert (data["status"], data["approval_id"]) == ("pending_approval", 42)
+    assert "Rien n'est envoyé" in data["message"] and "approval #42" in data["message"]
+
+
+@respx.mock
+async def test_list_clients_is_minimized():
+    route = respx.get(f"{API}/clients").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": 1,
+                    "name": "Aéro <b>Fictif</b>",
+                    "sector": "airport",
+                    "address": "1 rue Inventée",
+                    "contact_name": "Jeanne Fictive",
+                }
+            ],
+        )
+    )
+    result = await call("orchestrator", "list_clients", {"sector": "airport"})
+    assert not result.is_error
+    request = route.calls.last.request
+    assert_agent_headers(request, "orchestrator", "list_clients")
+    assert dict(request.url.params) == {"sector": "airport", "limit": "20", "offset": "0"}
+    client = result.structured_content["clients"][0]
+    assert set(client) == {"id", "name", "sector"}
+    assert "&lt;b&gt;" in client["name"]
+    assert "Jeanne" not in text(result) and "Inventée" not in text(result)
+
+
+MISSION_ARGS = {
+    "client_id": 1,
+    "title": "Agent de piste",
+    "sector": "airport",
+    "start_date": "2026-12-21",
+    "end_date": "2027-01-04",
+    "positions": 3,
+    "required_skills": ["Permis B"],
+}
+
+
+@respx.mock
+async def test_create_mission():
+    route = respx.post(f"{API}/missions").mock(
+        return_value=httpx.Response(201, json=MISSION_ARGS | {"id": 16, "status": "open"})
+    )
+    result = await call("orchestrator", "create_mission", MISSION_ARGS)
+    assert not result.is_error
+    request = route.calls.last.request
+    assert_agent_headers(request, "orchestrator", "create_mission")
+    assert body(request) == MISSION_ARGS
+    assert result.structured_content == {
+        "mission_id": 16,
+        "status": "open",
+        "start_date": "2026-12-21",
+        "end_date": "2027-01-04",
+        "positions": 3,
+    }
+
+
+@pytest.mark.parametrize(
+    ("agent", "tool", "args"),
+    [
+        ("orchestrator", "create_mission", MISSION_ARGS | {"positions": 0}),
+        ("orchestrator", "create_mission", MISSION_ARGS | {"start_date": "demain"}),
+        ("orchestrator", "create_mission", MISSION_ARGS | {"title": "x" * 151}),
+        (
+            "orchestrator",
+            "propose_candidates_to_client",
+            {"mission_id": 3, "candidate_ids": list(range(1, 12))},
+        ),
+        ("orchestrator", "propose_candidates_to_client", {"mission_id": 3, "candidate_ids": []}),
+        ("followup", "send_candidate_message", {"candidate_id": 7, "text": "x" * 1001}),
+    ],
+)
+@respx.mock
+async def test_invalid_arguments_never_reach_the_api(agent, tool, args):
+    route = respx.route()
+    result = await call(agent, tool, args)
+    assert result.is_error
+    assert not route.called
+
+
+@pytest.mark.parametrize(("agent", "tool", "args", "path"), SENSITIVE_CALLS)
 @pytest.mark.parametrize(
     "response",
     [
@@ -285,11 +399,12 @@ async def test_book_interview_pending_approval():
     ],
 )
 @respx.mock
-async def test_book_interview_without_pending_approval_is_an_error(response):
-    respx.post(f"{API}/interviews").mock(return_value=response)
-    result = await call("scheduler", "book_interview", {"application_id": 12, "slot_id": 4})
+async def test_sensitive_tool_without_pending_approval_is_an_error(
+    agent, tool, args, path, response
+):
+    respx.post(f"{API}{path}").mock(return_value=response)
+    result = await call(agent, tool, args)
     assert result.is_error
-    assert "booked" not in text(result)
     assert "validation humaine" in text(result)
 
 

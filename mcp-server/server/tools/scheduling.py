@@ -5,11 +5,10 @@ from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from server.api_client import ApiClient
-from server.tools.base import READ_ONLY, ToolSpec
+from server.tools.base import READ_ONLY, WRITE, ToolSpec, pending_approval
 from server.untrusted import wrap_untrusted
 
 logger = logging.getLogger(__name__)
@@ -86,30 +85,12 @@ def _book_factory(api: ApiClient):
             resource="Candidature ou créneau",
             json={"application_id": application_id, "slot_id": slot_id},
         )
-        try:
-            data = response.json()
-        except ValueError:
-            data = None
-        approval_id = data.get("approval_id") if isinstance(data, dict) else None
-        if response.status_code != 202 or not isinstance(approval_id, int):
-            # An agent must never book directly: anything but a pending approval is an anomaly.
-            logger.warning(
-                "book_interview: unexpected API answer status=%s (no pending approval)",
-                response.status_code,
-            )
-            raise ToolError(
-                "Réponse inattendue de l'API (pas de validation humaine en attente). "
-                "Ne rien annoncer au candidat et signaler l'anomalie à un humain."
-            )
-        return {
-            "status": "pending_approval",
-            "approval_id": approval_id,
-            "message": (
-                "Rien n'est réservé : la demande attend la validation d'un humain "
-                f"(approval #{approval_id}). Ne pas annoncer l'entretien comme confirmé "
-                "au candidat."
-            ),
-        }
+        return pending_approval(
+            response,
+            "book_interview",
+            "Rien n'est réservé : la demande attend la validation d'un humain "
+            "(approval #{approval_id}). Ne pas annoncer l'entretien comme confirmé au candidat.",
+        )
 
     return book_interview
 
@@ -141,9 +122,7 @@ BOOK_INTERVIEW = ToolSpec(
         "Ne pas rappeler l'outil pour la même candidature si une demande est déjà en attente. "
         "Erreur si le créneau est pris, si la candidature n'est pas éligible ou déjà programmée."
     ),
-    annotations=ToolAnnotations(
-        read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
-    ),
+    annotations=WRITE,
     routes=(("POST", "/interviews"),),
     factory=_book_factory,
 )
