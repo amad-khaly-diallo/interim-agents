@@ -42,22 +42,27 @@
   désactivé). Scénarios joués : `openclaw/scenarios/`. CV piégés détectés, sans hausse de note mesurée
   (témoins, 3 passages). Relu par security-reviewer : `git` masqué (clonage par `sessions_spawn` confirmé),
   reset quotidien des sessions, modèles limités, `exec` refusé.
+- 2026-12-02 : Telegram confirmé par l'utilisateur (`@agent_interim_bot`). **Dashboard** `frontend/` : connexion,
+  vue d'ensemble, validations en deux temps, fil des agents en direct (SSE), candidats (kanban), missions.
+  43 tests vitest, vérifié dans le navigateur contre la vraie API (base jetable). Relu par security-reviewer :
+  pas de décision différée hors ligne, double clic neutralisé, exclus d'une proposition affichés.
+  `score_application` cherche avant de créer (plus de fausse erreur) ; lieu de résidence retiré des critères.
 
 ## En cours
 - (rien)
 
 ## Prochaines étapes
-1. **Utilisateur** : `TELEGRAM_ALLOWED_USER_ID` (id numérique) dans `.env`, puis
-   `docker compose up -d --build openclaw`. Vérifier ensuite un message Telegram de bout en bout.
+1. Portail candidat public (`/portal`) : dépôt de CV, puis réservation de créneau.
 2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
-3. Frontend : dashboard (SSE via fetch streaming, texte brut partout, file des validations), puis portail.
+3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`), borne `/kiosk`.
 4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
 5. Multi-agents, deux LLM, robot (+ outil `robot_command`), déploiement VPS (uvicorn `--proxy-headers`,
    `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens
 - Scores variables d'une session à l'autre (candidat #62 : 85 à 95) : comparer dans une même session.
-- `score_application` fait POST puis PATCH : un « error » 409 normal apparaît dans le journal.
+- Dashboard : alerte de manipulation déduite d'une phrase (un booléen API serait plus fiable) ; l'auteur de la note
+  n'est pas enregistré (« Créée par » = auteur de la candidature) ; « Valider » actif avant la fin du chargement du contexte.
 - OpenClaw : purger `openclaw_state` (transcriptions) lors d'un effacement RGPD ; orchestrateur en deny-only,
   revérifier la liste de ses outils à chaque montée de version.
 - n8n : image `latest` à épingler et à durcir au moment des workflows.

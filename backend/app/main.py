@@ -47,6 +47,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+    expose_headers=["Retry-After"],  # shown on the login page after too many failures
 )
 
 

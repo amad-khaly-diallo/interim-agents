@@ -82,3 +82,8 @@ Pourquoi : coût, vitesse. `modelPolicy.allow` n'autorise que ces deux modèles 
 ## 2026-12-02 · `git` masqué dans le conteneur OpenClaw
 `sessions_spawn` accepte une URL de dépôt et l'a réellement clonée en test : le `AGENTS.md` d'un inconnu
 pourrait devenir du contexte de confiance. Consigne de prompt + binaire remplacé. Un prompt n'est pas un contrôle.
+
+## 2026-12-02 · Le dashboard protège la décision humaine, pas seulement les données
+Confirmation en deux temps, pas d'envoi différé (`networkMode: "always"`), double clic ignoré, « résultat inconnu »
+si la réponse se perd, candidats exclus affichés. Pourquoi : une validation humaine qu'on déclenche sans le savoir
+n'en est pas une. Contenus des agents et CV : texte React uniquement, jamais de HTML ni de markdown.

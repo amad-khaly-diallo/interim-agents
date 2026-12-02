@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+@import "@fontsource-variable/atkinson-hyperlegible-mono/wght.css";
+
+@theme {
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
+
+  /* One accent (petrol). `alert` is reserved for errors and reported manipulation. */
+  --color-paper: #f3f5f5;
+  --color-surface: #ffffff;
+  --color-ink: #172226;
+  --color-muted: #51616a;
+  --color-line: #d3dadc;
+  --color-control: #7b8a91;
+  --color-accent: #0c5568;
+  --color-accent-strong: #083f4e;
+  --color-accent-soft: #e2eef1;
+  --color-alert: #a3241b;
+  --color-alert-soft: #fbecea;
+}
+
+@layer base {
+  body {
+    @apply bg-paper font-sans text-[0.9375rem] leading-normal text-ink antialiased;
+  }
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  main:focus,
+  h2:focus {
+    outline: none;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded border px-4 font-semibold disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-white enabled:hover:bg-accent-strong;
+  }
+  .btn-secondary {
+    @apply border-control bg-surface text-ink enabled:hover:border-ink;
+  }
+  .control {
+    @apply min-h-10 w-full rounded border border-control bg-surface px-3 text-ink;
+  }
+  .link {
+    @apply font-semibold text-accent underline underline-offset-2 hover:text-accent-strong;
+  }
+  .panel {
+    @apply rounded border border-line bg-surface;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
