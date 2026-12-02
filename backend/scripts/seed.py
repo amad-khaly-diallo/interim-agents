@@ -465,6 +465,7 @@ SEEDED_TABLES = (
     "approvals",
     "candidate_messages",
     "interviews",
+    "portal_accesses",
     "applications",
     "slots",
     "missions",
@@ -558,6 +559,8 @@ def build_missions(clients: list[Client]) -> list[Mission]:
                 # profile always have the first one, so the matching has something to work with.
                 required_skills=profile.skills[:2],
                 status=spec.status.value,
+                # The candidate portal only shows missions created by a human.
+                created_by="human",
             )
         )
     return missions
@@ -645,6 +648,8 @@ def build_interviews(applications: list[Application], slots: list[Slot]) -> list
         shortlisted[:BOOKED_INTERVIEWS], chosen_slots, channels, strict=False
     ):
         slot.is_booked = True
+        if channel == BookedVia.PORTAL:  # booked by the candidate: a human had invited them
+            application.booking_invitation_used_at = datetime.now(PARIS)
         application.status = ApplicationStatus.INTERVIEW.value
         interviews.append(
             Interview(

@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from itertools import count
 from typing import Any
 
@@ -250,6 +251,7 @@ def test_honeypot_looks_normal_and_writes_nothing(
         {"email": "pas-un-email"},
         {"skills": ["s"] * 31},
         {"mission_id": 2**40},
+        {"website": "x" * 501},
     ],
 )
 def test_invalid_form_is_refused(
@@ -696,8 +698,13 @@ def test_token_failure_limit(anon_client: TestClient, mission: dict[str, Any]) -
     for n in range(30):
         bad = {"X-Portal-Token": f"essai-{n}"}
         assert anon_client.get("/portal/application", headers=bad).status_code == 401
-    assert_limited(anon_client.get("/portal/application", headers=headers))  # even a valid one
-    assert_limited(anon_client.post("/portal/interviews", headers=headers, json={"slot_id": 1}))
+    for bad in ({"X-Portal-Token": "encore"}, {}):
+        assert_limited(anon_client.get("/portal/application", headers=bad))
+        assert_limited(anon_client.post("/portal/interviews", headers=bad, json={"slot_id": 1}))
+    # The owner of a valid token behind the same IP is never blocked by those failures.
+    assert anon_client.get("/portal/application", headers=headers).status_code == 200
+    booking = anon_client.post("/portal/interviews", headers=headers, json={"slot_id": 1})
+    assert booking.status_code == 403  # not invited
 
 
 # --- GDPR -----------------------------------------------------------------------------------
@@ -777,7 +784,11 @@ def _invited_candidates(factory: sessionmaker[Session], number: int) -> tuple[li
             digest = hashlib.sha256(token.encode()).hexdigest()
             db.add(
                 PortalAccess(
-                    application_id=application.id, token_hash=digest, expires_at=in_days(30)
+                    application_id=application.id,
+                    token_hash=digest,
+                    expires_at=in_days(30),
+                    consent_at=datetime.now(UTC),
+                    consent_version=portal.CONSENT_VERSION,
                 )
             )
         db.commit()
@@ -835,6 +846,6 @@ def test_invitation_withdrawn_between_check_and_lock(committed: sessionmaker[Ses
                 booking,
                 InterviewCreate(application_id=stale.id, slot_id=slots[0]),
                 booked_via=interviews_service.BookedVia.PORTAL,
-                check=portal._check_booking,
+                check=partial(portal._check_booking, booking),
             )
         assert booking.scalar(select(func.count()).select_from(Interview)) == 0

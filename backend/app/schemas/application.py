@@ -6,7 +6,7 @@
 - `created_by` is never sent by the client: the service derives it from the authenticated
   principal (`human` or `agent:<name>`), or sets `portal` for the public form. An extra
   `created_by` field in the body is ignored.
-- `booking_invited_*` are read-only: see `POST /applications/{id}/booking-invitation` (humans).
+- `booking_invit*` are read-only: see `POST /applications/{id}/booking-invitation` (humans).
 """
 
 from datetime import datetime
@@ -73,5 +73,6 @@ class ApplicationRead(BaseModel):
     created_by: str
     booking_invited_at: datetime | None
     booking_invited_by: str | None
+    booking_invitation_used_at: datetime | None
     created_at: datetime
     updated_at: datetime

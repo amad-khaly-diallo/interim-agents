@@ -21,7 +21,7 @@ _STATUS_VALUES = ", ".join(f"'{s.value}'" for s in AgentActionStatus)
 
 
 class AgentAction(Base):
-    """Append-only: written by `app.audit`, never updated."""
+    """Append-only: written by `app.audit`, never updated except by a GDPR erasure."""
 
     __tablename__ = "agent_actions"
     __table_args__ = (CheckConstraint(f"status IN ({_STATUS_VALUES})", name="status_valid"),)

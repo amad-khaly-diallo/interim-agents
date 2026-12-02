@@ -3,7 +3,7 @@
 Locks are always taken in the same order (application, then slot) to avoid deadlocks.
 - create: locks the application (must be `pending` or `shortlisted`, without another scheduled
   interview) and the slot (must be free), then marks the slot booked and moves the
-  application to `interview`, all in one commit.
+  application to `interview` and consumes the booking invitation, all in one commit.
 - status workflow: see `ALLOWED_TRANSITIONS`. Cancelling a scheduled interview frees the slot
   and puts the application back to `shortlisted`; a cancelled interview is final (book a new
   one instead).
@@ -26,6 +26,7 @@ from app.models.interview import BookedVia, Interview, InterviewStatus
 from app.models.slot import Slot
 from app.schemas.interview import InterviewCreate, InterviewUpdate
 from app.services import applications as applications_service
+from app.services import erasure
 from app.services import slots as slots_service
 from app.services.db_errors import FOREIGN_KEY_VIOLATION, constraint_name, sqlstate
 
@@ -115,15 +116,20 @@ def _commit(db: Session) -> None:
         raise InterviewConflictError from exc
 
 
-def _publish_side_effects(slot: Slot | None, application: Application | None) -> None:
+def _publish_side_effects(
+    slot: Slot | None, application: Application | None, *, invitation_used: bool = False
+) -> None:
     if slot is not None:
         events.publish(
             "slots.updated", {**slots_service.event_payload(slot), "changed": ["is_booked"]}
         )
     if application is not None:
+        changed = ["status"]
+        if invitation_used:
+            changed = [*applications_service.INVITATION_FIELDS, "status"]
         events.publish(
             "applications.updated",
-            {**applications_service.event_payload(application), "changed": ["status"]},
+            {**applications_service.event_payload(application), "changed": changed},
         )
 
 
@@ -229,13 +235,14 @@ def create(
     )
     slot.is_booked = True
     application.status = ApplicationStatus.INTERVIEW.value
+    invitation_used = applications_service.consume_invitation(application)
     db.add(interview)
     _commit(db)
     for obj in (interview, slot, application):
         db.refresh(obj)
 
     events.publish("interviews.created", _event_payload(db, interview))
-    _publish_side_effects(slot, application)
+    _publish_side_effects(slot, application, invitation_used=invitation_used)
     return interview
 
 
@@ -273,6 +280,7 @@ def delete(db: Session, interview_id: int) -> None:
     application: Application | None = None
     if interview.status == InterviewStatus.SCHEDULED.value:
         slot, application = _release(db, interview)
+    erasure.anonymize_interview_traces(db, interview_id)
     db.delete(interview)
     _commit(db)
     events.publish("interviews.deleted", {"id": interview_id})

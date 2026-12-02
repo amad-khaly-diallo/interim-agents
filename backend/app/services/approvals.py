@@ -65,7 +65,7 @@ from app.services.missions import MissionNotFoundError
 
 A = ApprovalActionType
 PARIS = ZoneInfo("Europe/Paris")
-PROPOSAL_NAME_MAX_LENGTH = 40
+NAME_MAX_LENGTH = 40
 MAX_PENDING_MESSAGES = 3  # per candidate: limits an agent flooding the validation queue
 
 
@@ -153,10 +153,16 @@ def _truncate(text: str, limit: int = SUMMARY_MAX_LENGTH) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _full_name(candidate: Candidate | None) -> str:
+def _short_name(candidate: Candidate) -> str:
+    """`Nom Prénom` on one line, bounded: anyone can type a name on the public portal."""
+    name = " ".join(f"{candidate.last_name} {candidate.first_name}".split())
+    return _truncate(name, NAME_MAX_LENGTH)
+
+
+def _candidate_label(candidate: Candidate | None) -> str:
     if candidate is None:
         return "candidat inconnu"
-    return f"{candidate.first_name} {candidate.last_name} (candidat n°{candidate.id})"
+    return f"Candidat n°{candidate.id} ({_short_name(candidate)})"
 
 
 def _when(moment: datetime) -> str:
@@ -294,7 +300,7 @@ def request_book_interview(db: Session, principal: Principal, data: InterviewCre
     candidate = db.get(Candidate, application.candidate_id)
     mission = db.get(Mission, application.mission_id)
     summary = (
-        f"Réserver un entretien pour {_full_name(candidate)}, {_mission_label(db, mission)} "
+        f"Réserver un entretien pour {_candidate_label(candidate)}, {_mission_label(db, mission)} "
         f"(candidature n°{application.id}), le {_when(slot.starts_at)} avec {slot.recruiter} "
         f"(créneau n°{slot.id})."
     )
@@ -315,7 +321,7 @@ def request_candidate_message(
     if _count_pending(db, A.SEND_CANDIDATE_MESSAGE, key) >= MAX_PENDING_MESSAGES:
         raise TooManyPendingMessagesError
     summary = (
-        f"Envoyer un message de {len(data.text)} caractères à {_full_name(candidate)}. "
+        f"Envoyer un message de {len(data.text)} caractères à {_candidate_label(candidate)}. "
         "Lire le texte proposé avant de valider."
     )
     payload = {"candidate_id": candidate.id, "text": data.text}
@@ -362,8 +368,7 @@ def _proposal_summary(db: Session, mission: Mission, candidate_ids: list[int]) -
     for candidate in candidates:
         score = scores.get(candidate.id)
         rating = "non évalué" if score is None else f"{score}/100"
-        name = f"{candidate.first_name} {candidate.last_name}"[:PROPOSAL_NAME_MAX_LENGTH]
-        details.append(f"{name} (n°{candidate.id}, {rating})")
+        details.append(f"Candidat n°{candidate.id} ({_short_name(candidate)}, {rating})")
     ids = ", ".join(f"n°{cid}" for cid in sorted(candidate_ids))
     return (
         f"Proposer {len(candidate_ids)} candidat(s) [{ids}] au client pour la "
@@ -402,7 +407,8 @@ def _request_status_change(
     mission = db.get(Mission, application.mission_id)
     summary = (
         f"Recommandation de l'agent {principal.name} : {verb} la candidature "
-        f"n°{application.id} de {_full_name(candidate)} pour la {_mission_label(db, mission)}."
+        f"n°{application.id} de {_candidate_label(candidate)} pour la "
+        f"{_mission_label(db, mission)}."
     )
     return _create(db, principal, action_type, _application_payload(application, mission), summary)
 

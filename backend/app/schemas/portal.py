@@ -13,6 +13,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from app.models.client import Sector
 from app.schemas.candidate import CandidateProfile, CvText
 
+WEBSITE_MAX_LENGTH = 500
 DbId = Annotated[int, Field(ge=1, le=2**31 - 1)]  # PostgreSQL integer range
 
 
@@ -53,7 +54,7 @@ class PortalApplicationCreate(CandidateProfile):
     cv_text: Annotated[CvText, Field(min_length=1)]
     consent: Consent
     # Honeypot: hidden from humans by the form, filled by naive bots.
-    website: str | None = None
+    website: Annotated[str, Field(max_length=WEBSITE_MAX_LENGTH)] | None = None
 
 
 class PortalAccessCreated(BaseModel):

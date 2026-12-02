@@ -47,3 +47,6 @@ class Application(TimestampMixin, Base):
     # by `applications.set_booking_invitation`, behind a human-only route.
     booking_invited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     booking_invited_by: Mapped[str | None] = mapped_column(String(255))
+    # An invitation is single-use: booking or rejecting clears the two columns above and keeps the
+    # date of the last consumption here.
+    booking_invitation_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

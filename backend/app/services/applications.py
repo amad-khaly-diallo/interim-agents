@@ -23,6 +23,7 @@ from app.models.candidate import Candidate
 from app.models.interview import Interview, InterviewStatus
 from app.models.mission import Mission
 from app.schemas.application import ApplicationCreate, ApplicationUpdate
+from app.services import erasure
 from app.services.db_errors import FOREIGN_KEY_VIOLATION, sqlstate
 
 S = ApplicationStatus
@@ -196,12 +197,30 @@ def update(db: Session, application_id: int, data: ApplicationUpdate) -> Applica
 
     for field, value in changes.items():
         setattr(application, field, value)
+    changed = sorted(changes)
+    if changes.get("status") == S.REJECTED.value and consume_invitation(application):
+        changed = sorted([*changed, *INVITATION_FIELDS])
     db.commit()
     db.refresh(application)
-    events.publish(
-        "applications.updated", {**event_payload(application), "changed": sorted(changes)}
-    )
+    events.publish("applications.updated", {**event_payload(application), "changed": changed})
     return application
+
+
+INVITATION_FIELDS = ["booking_invitation_used_at", "booking_invited_at", "booking_invited_by"]
+
+
+def consume_invitation(application: Application) -> bool:
+    """Single use: clear an active invitation and remember when (no commit, row locked).
+
+    Called when an interview is booked (by anyone) and when the application is rejected, so that
+    cancelling the interview or reopening the application never reopens booking by itself.
+    """
+    if application.booking_invited_at is None:
+        return False
+    application.booking_invited_at = None
+    application.booking_invited_by = None
+    application.booking_invitation_used_at = datetime.now(UTC)
+    return True
 
 
 def _publish_invitation(application: Application) -> None:
@@ -255,6 +274,8 @@ def delete(db: Session, application_id: int) -> None:
     )
     if has_interviews is not None:
         raise ApplicationHasInterviewsError
+    # Now, not when the candidate is deleted: the link application -> candidate is lost after this.
+    erasure.anonymize_application_traces(db, application_id)
     db.delete(application)
     try:
         db.commit()

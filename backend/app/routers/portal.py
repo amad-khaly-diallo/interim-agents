@@ -26,7 +26,6 @@ from app.services import portal_limiter
 from app.services.candidates import CandidateEmailTakenError
 
 INVALID_TOKEN = "Invalid or expired portal access"
-TOO_MANY_REQUESTS = "Too many requests: retry later"
 MISSION_NOT_OPEN = "This mission is not open to applications"
 CANNOT_APPLY = "This application cannot be submitted online: please contact the agency"
 CANNOT_BOOK = "Booking an interview is not available for this application"
@@ -51,7 +50,7 @@ def _refuse_if(wait: int | None) -> None:
     if wait is not None:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            TOO_MANY_REQUESTS,
+            portal_limiter.TOO_MANY_REQUESTS,
             headers={"Retry-After": str(wait)},
         )
 
@@ -71,13 +70,15 @@ def portal_application_id(
     db: DbSession,
     x_portal_token: Annotated[str | None, Header()] = None,
 ) -> int:
-    """Application of the token. Too many failures block the IP, even with a valid token."""
-    ip = _ip(request)
-    _refuse_if(portal_limiter.token_failures.retry_after(ip))
+    """Application of the token.
+
+    A valid token is never blocked by the failures of its IP (shared connection, proxy): only
+    invalid ones get a 429. Guessing 256 random bits is hopeless anyway.
+    """
     try:
         return service.resolve_token(db, x_portal_token)
     except service.InvalidPortalTokenError:
-        portal_limiter.token_failures.record(ip)
+        _refuse_if(portal_limiter.token_failures.hit(_ip(request)))
         raise _invalid_token() from None
 
 
@@ -92,7 +93,7 @@ def list_open_missions(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    """Open missions not finished yet. Never the client nor the author."""
+    """Open missions not finished yet, created by a human. Never the client nor the author."""
     return service.list_missions(db, limit=limit, offset=offset)
 
 
@@ -102,7 +103,8 @@ def list_open_missions(
 def submit_application(payload: PortalApplicationCreate, request: Request, db: DbSession):
     """The token is returned once and cannot be recovered.
 
-    Only well-formed submissions count towards the limit: a typo must not lock someone out.
+    5 well-formed submissions per hour (a typo must not lock someone out), and 30 attempts per
+    hour whatever their content (`app.request_limits`).
     """
     _refuse_if(portal_limiter.applications.hit(_ip(request)))
     try:

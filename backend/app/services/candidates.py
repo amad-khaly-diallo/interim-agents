@@ -125,7 +125,7 @@ def delete(db: Session, candidate_id: int) -> None:
     )
     if has_applications is not None:
         raise CandidateHasApplicationsError
-    failed_approvals = erasure.anonymize_candidate_traces(db, candidate_id)
+    failed_approvals = erasure.anonymize_candidate_traces(db, candidate)
     db.delete(candidate)
     try:
         db.commit()

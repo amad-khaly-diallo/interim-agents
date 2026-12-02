@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.audit import AgentAuditMiddleware
 from app.auth import authorize
 from app.config import settings
+from app.request_limits import BodyLimitMiddleware, PortalAttemptsMiddleware
 from app.routers import (
     agent_actions,
     applications,
@@ -39,7 +40,10 @@ app = FastAPI(
     **_docs,
 )
 
-# Added first = innermost: the audit sees the final status code of every agent call.
+# Added first = innermost. Order of a request: CORS, audit, portal attempts, body limit, routes.
+# The audit sees the final status code of every agent call (413 included).
+app.add_middleware(BodyLimitMiddleware)
+app.add_middleware(PortalAttemptsMiddleware)
 app.add_middleware(AgentAuditMiddleware, fastapi_app=app)
 app.add_middleware(
     CORSMiddleware,

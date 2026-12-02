@@ -94,6 +94,15 @@ def _clean(value: Any) -> Any:
     return value
 
 
+def _person_ids(value: Any) -> dict[str, Any]:
+    """Ids of a request body cut by the truncation: `app.services.erasure` needs them."""
+    body = value.get("body") if isinstance(value, dict) else None
+    if not isinstance(body, dict):
+        return {}
+    ids = {key: body.get(key) for key in ("candidate_id", "application_id")}
+    return {k: v for k, v in ids.items() if isinstance(v, int | str) and len(str(v)) <= 20}
+
+
 def bounded_json(value: Any) -> Any:
     """Clean `value`; if its JSON form exceeds MAX_JSON_BYTES, keep a truncated preview."""
     value = _clean(value)
@@ -101,7 +110,12 @@ def bounded_json(value: Any) -> Any:
     if len(text.encode()) <= MAX_JSON_BYTES:
         return value
     preview = text.encode()[: MAX_JSON_BYTES - 200].decode(errors="ignore")
-    return {"_truncated": True, "_size_bytes": len(text.encode()), "preview": preview}
+    return {
+        "_truncated": True,
+        "_size_bytes": len(text.encode()),
+        "preview": preview,
+        **_person_ids(value),
+    }
 
 
 def _parse_body(body: bytes, complete: bool) -> Any:

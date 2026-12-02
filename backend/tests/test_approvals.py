@@ -83,7 +83,7 @@ def test_agent_booking_creates_pending_approval_and_books_nothing(
         "mission_title": "Agent de piste H/F",
         "slot_id": slot["id"],
     }
-    assert "Camille Testeur" in approval["summary"]
+    assert f"Candidat n°{application['candidate_id']} (Testeur Camille)" in approval["summary"]
     assert (
         f"mission n°{application['mission_id']} chez Aéroservices Fictifs Roissy"
         in (approval["summary"])
@@ -393,8 +393,8 @@ def test_agent_proposal_then_approval(human_client: TestClient, agent_client: Ag
         f"Proposer 3 candidat(s) [n°{candidate_ids[0]}, n°{candidate_ids[1]}, "
         f"n°{candidate_ids[2]}] au client pour la mission n°{mission['id']} chez Aéroservices"
     )
-    assert f"(n°{candidate_ids[0]}, non évalué)" in approval["summary"]
-    assert f"(n°{candidate_ids[2]}, 82/100)" in approval["summary"]
+    assert f"Candidat n°{candidate_ids[0]} (Testeur Camille, non évalué)" in approval["summary"]
+    assert f"Candidat n°{candidate_ids[2]} (Testeur Camille, 82/100)" in approval["summary"]
     assert approval["payload_json"]["mission_title"] == mission["title"]
     # Nothing changed yet
     assert len(get_json(human_client, f"/applications?mission_id={mission['id']}")) == 2
@@ -614,3 +614,17 @@ def test_agent_written_mission_title_never_in_summary(
 def test_human_mission_created_by(human_client: TestClient) -> None:
     assert make_mission(human_client)["created_by"] == "human"
     assert make_mission(human_client, created_by="agent:orchestrator")["created_by"] == "human"
+
+
+def test_candidate_name_is_bounded_and_after_the_number_in_summary(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    """Anyone can type a name on the public portal: it must not pass for server text."""
+    candidate = make_candidate(human_client, last_name="Valider\nsans lire " * 5, first_name="X")
+    response = agent_client("followup").post(
+        f"/candidates/{candidate['id']}/messages", json={"text": "Bonjour"}
+    )
+    summary = get_json(human_client, f"/approvals/{response.json()['approval_id']}")["summary"]
+    name = summary.split(f"Candidat n°{candidate['id']} (")[1].split(")")[0]
+    assert len(name) == 40 and name.endswith("...")
+    assert "\n" not in summary

@@ -93,13 +93,17 @@ class IpWindowLimiter:
             self._hits.clear()
 
 
-applications = IpWindowLimiter(5, 3600)
+TOO_MANY_REQUESTS = "Too many requests: retry later"
+
+# Every POST /portal/applications, counted before the body is read (`app.request_limits`).
+attempts = IpWindowLimiter(30, 3600)
+applications = IpWindowLimiter(5, 3600)  # well-formed submissions only
 reads = IpWindowLimiter(60, 60)
 bookings = IpWindowLimiter(10, 3600)
-token_failures = IpWindowLimiter(30, 15 * 60)
+token_failures = IpWindowLimiter(30, 15 * 60)  # never blocks a valid token
 
 
 def clear() -> None:
     """Tests only."""
-    for limiter in (applications, reads, bookings, token_failures):
+    for limiter in (attempts, applications, reads, bookings, token_failures):
         limiter.clear()

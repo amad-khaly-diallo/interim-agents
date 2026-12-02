@@ -53,7 +53,7 @@ def test_agent_message_needs_approval(human_client: TestClient, agent_client: Ag
     assert approval["action_type"] == "send_candidate_message"
     assert approval["payload_json"] == {"candidate_id": candidate["id"], "text": AGENT_TEXT}
     assert "MARQUEUR-AGENT-4821" not in approval["summary"]
-    assert "Camille Testeur" in approval["summary"]
+    assert f"Candidat n°{candidate['id']} (Testeur Camille)" in approval["summary"]
 
     decision = human_client.post(f"/approvals/{approval_id}/approve")
     assert decision.status_code == 200
