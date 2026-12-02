@@ -9,6 +9,7 @@ from app.models.candidate_message import CandidateMessage
 from app.models.client import Client, Sector
 from app.models.interview import BookedVia, Interview, InterviewStatus
 from app.models.mission import Mission, MissionStatus
+from app.models.portal_access import PortalAccess
 from app.models.slot import Slot
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "InterviewStatus",
     "Mission",
     "MissionStatus",
+    "PortalAccess",
     "Sector",
     "Slot",
 ]

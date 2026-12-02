@@ -1,6 +1,6 @@
 """Business logic for missions. Routes stay thin and call these functions."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -65,6 +65,7 @@ def list_(
     sector: Sector | None = None,
     status: MissionStatus | None = None,
     client_id: int | None = None,
+    ending_from: date | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[Mission]:
@@ -75,6 +76,8 @@ def list_(
         stmt = stmt.where(Mission.status == status.value)
     if client_id is not None:
         stmt = stmt.where(Mission.client_id == client_id)
+    if ending_from is not None:
+        stmt = stmt.where(Mission.end_date >= ending_from)
     stmt = stmt.order_by(Mission.id).limit(limit).offset(offset)
     return list(db.scalars(stmt))
 

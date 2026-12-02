@@ -13,6 +13,7 @@ Two partial unique indexes back these rules under concurrency:
 `uq_interviews_application_id_scheduled` (one scheduled interview per application).
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
@@ -31,9 +32,7 @@ from app.services.db_errors import FOREIGN_KEY_VIOLATION, constraint_name, sqlst
 SLOT_CONSTRAINT = "uq_interviews_slot_id_active"
 APPLICATION_CONSTRAINT = "uq_interviews_application_id_scheduled"
 
-BOOKABLE_STATUSES = frozenset(
-    {ApplicationStatus.PENDING.value, ApplicationStatus.SHORTLISTED.value}
-)
+BOOKABLE_STATUSES = applications_service.BOOKABLE_STATUSES
 
 IS = InterviewStatus
 ALLOWED_TRANSITIONS: dict[InterviewStatus, frozenset[InterviewStatus]] = {
@@ -90,7 +89,14 @@ def _event_payload(db: Session, interview: Interview) -> dict[str, Any]:
 
 
 def _lock(db: Session, model: type[Application] | type[Slot], row_id: int) -> Any:
-    return db.scalar(select(model).where(model.id == row_id).with_for_update())
+    # populate_existing: a row already loaded by this session would otherwise keep the values it
+    # had before we waited for the lock.
+    return db.scalar(
+        select(model)
+        .where(model.id == row_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
 
 def _commit(db: Session) -> None:
@@ -195,9 +201,25 @@ def check_bookable(db: Session, data: InterviewCreate, *, lock: bool = False) ->
     return application, slot
 
 
-def create(db: Session, data: InterviewCreate, *, booked_via: BookedVia) -> Interview:
-    """`booked_via` comes from the principal: `human`, or `agent` (approved agent request)."""
+def create(
+    db: Session,
+    data: InterviewCreate,
+    *,
+    booked_via: BookedVia,
+    check: Callable[[Application, Slot], None] | None = None,
+) -> Interview:
+    """`booked_via` comes from the caller: `human`, `agent` (approved request) or `portal`.
+
+    `check`: extra rules of the caller, run with both rows locked; whatever it raises cancels
+    the booking.
+    """
     application, slot = check_bookable(db, data, lock=True)
+    if check is not None:
+        try:
+            check(application, slot)
+        except Exception:
+            db.rollback()  # release the row locks
+            raise
 
     interview = Interview(
         application_id=application.id,

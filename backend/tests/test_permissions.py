@@ -45,6 +45,24 @@ EXPECTED: dict[str, set[tuple[str, str]]] = {
 
 ROUTES = api_routes()
 
+# Public, but they need a candidate token: 401 for everyone else, whatever the Authorization.
+PORTAL_TOKEN_ROUTES = {
+    ("GET", "/portal/application"),
+    ("GET", "/portal/slots"),
+    ("POST", "/portal/interviews"),
+}
+EXPECTED_PUBLIC = PORTAL_TOKEN_ROUTES | {
+    ("GET", "/health"),
+    ("POST", "/auth/login"),
+    ("GET", "/portal/missions"),
+    ("POST", "/portal/applications"),
+}
+INVITATION = "/applications/{application_id}/booking-invitation"
+
+
+def test_public_routes_are_exactly_the_expected_ones() -> None:
+    assert set(PUBLIC_ROUTES) == EXPECTED_PUBLIC
+
 
 def test_allow_list_matches_expected_matrix() -> None:
     assert {name: set(rules) for name, rules in AGENT_PERMISSIONS.items()} == EXPECTED
@@ -61,10 +79,18 @@ def test_every_allowed_rule_is_a_real_route() -> None:
 def test_invariants(name: str) -> None:
     for method, template in AGENT_PERMISSIONS[name]:
         assert method != "DELETE"
+        assert "booking-invitation" not in template
+        assert not template.startswith("/portal")
         assert not template.startswith(("/approvals", "/agent-actions", "/events"))
         assert not (template.startswith("/auth") and template != "/auth/me")
         if template.startswith(("/clients", "/slots")):
             assert method == "GET"
+
+
+def test_booking_invitation_routes_exist_and_are_closed_to_every_agent() -> None:
+    for method in ("POST", "DELETE"):
+        assert (method, INVITATION) in ROUTES
+        assert not any(agent_may_call(name, method, INVITATION) for name in AGENT_PERMISSIONS)
 
 
 def test_unknown_agent_has_no_permission() -> None:
@@ -78,6 +104,9 @@ def test_agent_route_matrix(
 ) -> None:
     """Allowed -> anything but 401/403 (404/422 on fake ids is fine); otherwise 403."""
     response = agent_client(name).request(method, concrete(template), json={})
+    if (method, template) in PORTAL_TOKEN_ROUTES:
+        assert response.status_code == 401, response.text
+        return
     allowed = (method, template) in EXPECTED[name] or (method, template) in PUBLIC_ROUTES
     if allowed:
         assert response.status_code not in (401, 403), response.text
@@ -91,4 +120,7 @@ def test_human_is_never_forbidden(human_client: TestClient, method: str, templat
     if template == "/events/stream":
         pytest.skip("endless stream: covered in test_events.py")
     response = human_client.request(method, concrete(template), json={})
+    if (method, template) in PORTAL_TOKEN_ROUTES:
+        assert response.status_code == 401, response.text
+        return
     assert response.status_code not in (401, 403), (method, template, response.text)

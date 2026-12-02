@@ -21,6 +21,7 @@ __all__ = [
     "TAG_MAX_ITEMS",
     "TAG_MAX_LENGTH",
     "CandidateCreate",
+    "CandidateProfile",
     "CandidateRead",
     "CandidateUpdate",
     "sanitize_text",
@@ -40,7 +41,9 @@ Phone = Annotated[CleanStr, Field(max_length=PHONE_MAX_LENGTH)]
 CvText = Annotated[CleanStr, Field(max_length=CV_TEXT_MAX_LENGTH)]
 
 
-class CandidateCreate(BaseModel):
+class CandidateProfile(BaseModel):
+    """What a person declares about themselves: shared by the API and the public portal."""
+
     first_name: Name
     last_name: Name
     email: EmailStr
@@ -50,6 +53,9 @@ class CandidateCreate(BaseModel):
     certifications: TagList = Field(default_factory=list)
     availability: date | None = None
     cv_text: CvText = ""
+
+
+class CandidateCreate(CandidateProfile):
     status: CandidateStatus = CandidateStatus.NEW
 
 

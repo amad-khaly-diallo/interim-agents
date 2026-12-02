@@ -1,8 +1,9 @@
 """Application model (table `applications`): a candidate applying to a mission."""
 
+from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -39,5 +40,10 @@ class Application(TimestampMixin, Base):
         server_default=ApplicationStatus.PENDING.value,
         index=True,
     )
-    # "human" or "agent:<name>", derived from the authenticated principal (never client input).
+    # "human" or "agent:<name>" (from the authenticated principal), or "portal" (public form).
+    # Never client input.
     created_by: Mapped[str] = mapped_column(String(50), default="human", server_default="human")
+    # A human opened interview booking on the candidate portal (null = not invited). Only written
+    # by `applications.set_booking_invitation`, behind a human-only route.
+    booking_invited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    booking_invited_by: Mapped[str | None] = mapped_column(String(255))

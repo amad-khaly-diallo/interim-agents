@@ -22,7 +22,8 @@ def _is_hidden(ch: str) -> bool:
     # Cf (format): zero-width, bidi controls, soft hyphen U+00AD, invisible operators
     # U+2061-U+2064, U+180E, BOM, Unicode Tags U+E0000-U+E007F...
     # Cc (control): everything except newline and tab.
-    return category == "Cf" or (category == "Cc" and ch not in _KEPT_CONTROLS)
+    # Cs: lone surrogates (valid in JSON escapes, but impossible to encode in UTF-8).
+    return category in ("Cf", "Cs") or (category == "Cc" and ch not in _KEPT_CONTROLS)
 
 
 def sanitize_text(value: Any) -> Any:

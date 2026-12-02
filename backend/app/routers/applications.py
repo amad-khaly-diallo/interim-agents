@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.auth import CurrentPrincipal
+from app.auth import CurrentPrincipal, HumanPrincipal
 from app.db import get_db
 from app.models.application import Application, ApplicationStatus
 from app.routers.common import PENDING_APPROVAL_RESPONSE, pending_approval_response
@@ -24,6 +24,9 @@ AGENT_STATUS_FORBIDDEN = (
     "Agents may only set status shortlisted (accepted / rejected require approval)"
 )
 REQUEST_ALONE = "Requesting 'accepted' or 'rejected' must be the only change of the request"
+CANNOT_INVITE = (
+    "Application must be pending or shortlisted, without a scheduled interview, to invite to book"
+)
 REQUEST_PENDING = "This status change is already waiting for approval"
 
 
@@ -114,4 +117,30 @@ def delete_application(application_id: int, db: DbSession) -> Response:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
     except service.ApplicationHasInterviewsError:
         raise HTTPException(status.HTTP_409_CONFLICT, HAS_INTERVIEWS) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{application_id}/booking-invitation", response_model=ApplicationRead)
+def invite_to_book(application_id: int, db: DbSession, principal: HumanPrincipal):
+    """Humans only. Opens interview booking on the candidate portal (idempotent).
+
+    `booking_invited_by` is `human`, not the admin email: agents can read applications.
+    """
+    try:
+        return service.set_booking_invitation(db, application_id, invited_by=principal.actor)
+    except service.ApplicationNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except service.BookingInvitationNotAllowedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, CANNOT_INVITE) from None
+
+
+@router.delete("/{application_id}/booking-invitation", status_code=status.HTTP_204_NO_CONTENT)
+def withdraw_booking_invitation(
+    application_id: int, db: DbSession, _principal: HumanPrincipal
+) -> Response:
+    """Humans only. Idempotent; an interview already booked is not cancelled."""
+    try:
+        service.clear_booking_invitation(db, application_id)
+    except service.ApplicationNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

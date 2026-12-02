@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app import events
 from app.models.application import Application
 from app.models.candidate import Candidate, CandidateStatus
-from app.schemas.candidate import CandidateCreate, CandidateUpdate
+from app.schemas.candidate import CandidateCreate, CandidateProfile, CandidateUpdate
 from app.services import erasure
 
 
@@ -25,7 +25,8 @@ class CandidateHasApplicationsError(Exception):
     """Raised when deleting a candidate that still has applications."""
 
 
-def _event_payload(candidate: Candidate) -> dict[str, Any]:
+def event_payload(candidate: Candidate) -> dict[str, Any]:
+    """Also used by the portal service."""
     # Keep events light: no cv_text / contact details pushed to the dashboard stream.
     return {
         "id": candidate.id,
@@ -78,17 +79,25 @@ def get(db: Session, candidate_id: int) -> Candidate:
     return candidate
 
 
-def create(db: Session, data: CandidateCreate) -> Candidate:
+def build(
+    db: Session, data: CandidateProfile, *, status: CandidateStatus = CandidateStatus.NEW
+) -> Candidate:
+    """Check the email and add the candidate to the session (no commit)."""
     if _email_taken(db, data.email):
         raise CandidateEmailTakenError
-    values = data.model_dump()
+    values = data.model_dump(include=set(CandidateProfile.model_fields))
     values["email"] = data.email.lower()
-    values["status"] = data.status.value
+    values["status"] = status.value
     candidate = Candidate(**values)
     db.add(candidate)
+    return candidate
+
+
+def create(db: Session, data: CandidateCreate) -> Candidate:
+    candidate = build(db, data, status=data.status)
     _commit(db)
     db.refresh(candidate)
-    events.publish("candidates.created", _event_payload(candidate))
+    events.publish("candidates.created", event_payload(candidate))
     return candidate
 
 
@@ -105,7 +114,7 @@ def update(db: Session, candidate_id: int, data: CandidateUpdate) -> Candidate:
         setattr(candidate, field, value)
     _commit(db)
     db.refresh(candidate)
-    events.publish("candidates.updated", {**_event_payload(candidate), "changed": sorted(changes)})
+    events.publish("candidates.updated", {**event_payload(candidate), "changed": sorted(changes)})
     return candidate
 
 

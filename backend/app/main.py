@@ -23,6 +23,7 @@ from app.routers import (
     events,
     interviews,
     missions,
+    portal,
     slots,
 )
 
@@ -46,7 +47,7 @@ app.add_middleware(
     # Auth uses a bearer token (Authorization header), not cookies: no credentials needed.
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+    allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Portal-Token"],
     expose_headers=["Retry-After"],  # shown on the login page after too many failures
 )
 
@@ -72,3 +73,4 @@ app.include_router(interviews.router)
 app.include_router(approvals.router)
 app.include_router(agent_actions.router)
 app.include_router(events.router)
+app.include_router(portal.router)

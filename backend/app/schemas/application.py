@@ -4,7 +4,9 @@
 - Creation is always `pending`; status changes go through PATCH and the transition table of
   `app.services.applications`.
 - `created_by` is never sent by the client: the service derives it from the authenticated
-  principal (`human` or `agent:<name>`). An extra `created_by` field in the body is ignored.
+  principal (`human` or `agent:<name>`), or sets `portal` for the public form. An extra
+  `created_by` field in the body is ignored.
+- `booking_invited_*` are read-only: see `POST /applications/{id}/booking-invitation` (humans).
 """
 
 from datetime import datetime
@@ -69,5 +71,7 @@ class ApplicationRead(BaseModel):
     score_explanation: str | None
     status: ApplicationStatus
     created_by: str
+    booking_invited_at: datetime | None
+    booking_invited_by: str | None
     created_at: datetime
     updated_at: datetime

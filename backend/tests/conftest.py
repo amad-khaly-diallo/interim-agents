@@ -24,7 +24,7 @@ from app.config import AGENT_NAMES, settings
 from app.db import get_db
 from app.main import app
 from app.models import Base
-from app.services import login_limiter
+from app.services import login_limiter, portal_limiter
 
 APP_URL = make_url(settings.database_url)
 TEST_DB_NAME = f"{APP_URL.database}_test"
@@ -109,6 +109,7 @@ def _app(db_session: Session) -> Iterator[None]:
     app.dependency_overrides[get_db] = _override_get_db
     events.clear_history()
     login_limiter.clear()
+    portal_limiter.clear()
     audit.unknown_limiter.reset()
     yield
     app.dependency_overrides.clear()

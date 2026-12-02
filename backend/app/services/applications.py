@@ -10,6 +10,7 @@ Status workflow (PATCH): see `ALLOWED_TRANSITIONS`.
 Events carry ids, status and score only: never the score explanation (it may quote the CV).
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 from app import events
 from app.models.application import Application, ApplicationStatus
 from app.models.candidate import Candidate
-from app.models.interview import Interview
+from app.models.interview import Interview, InterviewStatus
 from app.models.mission import Mission
 from app.schemas.application import ApplicationCreate, ApplicationUpdate
 from app.services.db_errors import FOREIGN_KEY_VIOLATION, sqlstate
@@ -32,6 +33,9 @@ ALLOWED_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {
     S.INTERVIEW: frozenset({S.ACCEPTED}),
     S.ACCEPTED: frozenset(),
 }
+
+# Statuses from which an interview can be booked (also used by the interviews service).
+BOOKABLE_STATUSES = frozenset({S.PENDING.value, S.SHORTLISTED.value})
 
 MSG_INTERVIEW_TARGET = "Status 'interview' is set by booking an interview (POST /interviews)"
 MSG_ACCEPTED_TARGET = "Status 'accepted' requires an application in interview"
@@ -61,6 +65,10 @@ class ApplicationHasInterviewsError(Exception):
 
 class InvalidStatusTransitionError(Exception):
     """Raised when a status change is not allowed (-> 409, message is user-facing)."""
+
+
+class BookingInvitationNotAllowedError(Exception):
+    """Raised when inviting to book on an application that cannot be booked (-> 409)."""
 
 
 class InvalidScoreError(Exception):
@@ -194,6 +202,50 @@ def update(db: Session, application_id: int, data: ApplicationUpdate) -> Applica
         "applications.updated", {**event_payload(application), "changed": sorted(changes)}
     )
     return application
+
+
+def _publish_invitation(application: Application) -> None:
+    changed = ["booking_invited_at", "booking_invited_by"]
+    events.publish("applications.updated", {**event_payload(application), "changed": changed})
+
+
+def set_booking_invitation(db: Session, application_id: int, *, invited_by: str) -> Application:
+    """Let the candidate book an interview on the portal. Called by a human-only route.
+
+    Idempotent: inviting again keeps the first date and author, without a new event.
+    """
+    application = get(db, application_id, for_update=True)
+    scheduled = db.scalar(
+        select(Interview.id).where(
+            Interview.application_id == application_id,
+            Interview.status == InterviewStatus.SCHEDULED.value,
+        )
+    )
+    if application.status not in BOOKABLE_STATUSES or scheduled is not None:
+        db.rollback()  # release the row lock
+        raise BookingInvitationNotAllowedError
+    if application.booking_invited_at is not None:
+        db.rollback()
+        return get(db, application_id)
+    application.booking_invited_at = datetime.now(UTC)
+    application.booking_invited_by = invited_by
+    db.commit()
+    db.refresh(application)
+    _publish_invitation(application)
+    return application
+
+
+def clear_booking_invitation(db: Session, application_id: int) -> None:
+    """Withdraw the invitation (idempotent). An interview already booked is not cancelled."""
+    application = get(db, application_id, for_update=True)
+    if application.booking_invited_at is None:
+        db.rollback()
+        return
+    application.booking_invited_at = None
+    application.booking_invited_by = None
+    db.commit()
+    db.refresh(application)
+    _publish_invitation(application)
 
 
 def delete(db: Session, application_id: int) -> None:

@@ -14,6 +14,8 @@ What is logged:
   never a body, and at most `UNKNOWN_MAX_PER_MINUTE` rows per minute (globally) so that a
   credential-stuffing burst cannot flood the table; beyond, a server log line only.
 Requests without any credentials, and expired dashboard sessions, are not agent calls.
+The candidate portal (`/portal/...`) is never journaled: `Authorization` is ignored there, so
+every caller is an anonymous visitor, and the journal must hold neither CVs nor portal tokens.
 
 Data minimisation (GDPR):
 - the `Authorization` header is never stored, nor any body of a public route (`/auth/login`);
@@ -231,6 +233,13 @@ class AgentAuditMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        if scope["path"].startswith(permissions.PORTAL_PREFIX):
+            state = scope.setdefault("state", {})
+            state[auth.STATE_PRINCIPAL] = None  # whatever the Authorization header says
+            state[auth.STATE_RESOLVED] = True
             await self.app(scope, receive, send)
             return
 

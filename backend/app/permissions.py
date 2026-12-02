@@ -6,6 +6,7 @@ Anything not listed here is refused to agents (403). Humans (dashboard) may call
 
 Invariants checked by `tests/test_permissions.py`:
 - no agent has any DELETE;
+- no agent may invite a candidate to book (`booking-invitation`);
 - no agent may decide an approval, read the approvals queue, the agent journal or the event
   stream, or write clients or slots;
 - every listed pair is a real route of the application.
@@ -19,7 +20,19 @@ Rule = tuple[str, str]
 
 # Callable without credentials. /docs and /openapi.json are not API routes: they are disabled
 # in production by `app.main`.
-PUBLIC_ROUTES: frozenset[Rule] = frozenset({("GET", "/health"), ("POST", "/auth/login")})
+# The candidate portal has its own per-application token (`X-Portal-Token`), checked by its router.
+PUBLIC_ROUTES: frozenset[Rule] = frozenset(
+    {
+        ("GET", "/health"),
+        ("POST", "/auth/login"),
+        ("GET", "/portal/missions"),
+        ("POST", "/portal/applications"),
+        ("GET", "/portal/application"),
+        ("GET", "/portal/slots"),
+        ("POST", "/portal/interviews"),
+    }
+)
+PORTAL_PREFIX = "/portal/"
 
 _ME: frozenset[Rule] = frozenset({("GET", "/auth/me")})
 
