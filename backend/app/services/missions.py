@@ -1,8 +1,9 @@
 """Business logic for missions. Routes stay thin and call these functions."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,19 @@ class InvalidMissionDatesError(Exception):
 
 class MissionHasApplicationsError(Exception):
     """Raised when deleting a mission that still has applications."""
+
+
+class DuplicateMissionError(Exception):
+    """Raised when an agent creates a mission that already exists (409)."""
+
+
+class AgentMissionQuotaError(Exception):
+    """Raised when an agent created too many missions recently (409)."""
+
+
+# An agent that reads CVs could be manipulated into flooding the mission list.
+MAX_AGENT_MISSIONS_PER_DAY = 10
+_AGENT_CREATION_LOCK = 7_301  # arbitrary pg advisory lock key
 
 
 def _event_payload(mission: Mission) -> dict[str, Any]:
@@ -70,6 +84,35 @@ def get(db: Session, mission_id: int) -> Mission:
     if mission is None:
         raise MissionNotFoundError
     return mission
+
+
+def check_agent_creation(db: Session, data: MissionCreate, *, created_by: str) -> None:
+    """Server-side brake on agents. The advisory lock is held until `create` commits, so two
+    simultaneous calls cannot both pass."""
+    db.execute(select(func.pg_advisory_xact_lock(_AGENT_CREATION_LOCK)))
+    duplicate = db.scalar(
+        select(Mission.id)
+        .where(
+            Mission.client_id == data.client_id,
+            func.lower(Mission.title) == data.title.lower(),
+            Mission.start_date == data.start_date,
+            Mission.end_date == data.end_date,
+            Mission.status != MissionStatus.CLOSED.value,
+        )
+        .limit(1)
+    )
+    if duplicate is not None:
+        raise DuplicateMissionError
+    recent = db.scalar(
+        select(func.count())
+        .select_from(Mission)
+        .where(
+            Mission.created_by == created_by,
+            Mission.created_at > datetime.now(UTC) - timedelta(days=1),
+        )
+    )
+    if recent >= MAX_AGENT_MISSIONS_PER_DAY:
+        raise AgentMissionQuotaError
 
 
 def create(db: Session, data: MissionCreate, *, created_by: str) -> Mission:

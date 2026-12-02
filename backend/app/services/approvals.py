@@ -65,6 +65,7 @@ from app.services.missions import MissionNotFoundError
 
 A = ApprovalActionType
 PARIS = ZoneInfo("Europe/Paris")
+PROPOSAL_NAME_MAX_LENGTH = 40
 MAX_PENDING_MESSAGES = 3  # per candidate: limits an agent flooding the validation queue
 
 
@@ -111,6 +112,10 @@ class ProposalCandidatesNotFoundError(Exception):
     def __init__(self, missing: list[int]) -> None:
         super().__init__(f"Candidates not found: {', '.join(map(str, missing))}")
         self.missing = missing
+
+
+class ProposalRejectedCandidateError(Exception):
+    """Raised when proposing a candidate already rejected for this mission (409)."""
 
 
 class ProposalConflictError(Exception):
@@ -327,7 +332,43 @@ def _check_proposal(db: Session, mission_id: int, candidate_ids: list[int]) -> M
     missing = [cid for cid in candidate_ids if cid not in found]
     if missing:
         raise ProposalCandidatesNotFoundError(missing)
+    rejected = db.scalar(
+        select(Application.id)
+        .where(
+            Application.mission_id == mission_id,
+            Application.candidate_id.in_(candidate_ids),
+            Application.status == ApplicationStatus.REJECTED.value,
+        )
+        .limit(1)
+    )
+    if rejected is not None:
+        raise ProposalRejectedCandidateError
     return mission
+
+
+def _proposal_summary(db: Session, mission: Mission, candidate_ids: list[int]) -> str:
+    """Ids first, so that no long name can push a candidate out of the truncated summary."""
+    scores = dict(
+        db.execute(
+            select(Application.candidate_id, Application.score).where(
+                Application.mission_id == mission.id, Application.candidate_id.in_(candidate_ids)
+            )
+        ).all()
+    )
+    candidates = db.scalars(
+        select(Candidate).where(Candidate.id.in_(candidate_ids)).order_by(Candidate.id)
+    )
+    details = []
+    for candidate in candidates:
+        score = scores.get(candidate.id)
+        rating = "non évalué" if score is None else f"{score}/100"
+        name = f"{candidate.first_name} {candidate.last_name}"[:PROPOSAL_NAME_MAX_LENGTH]
+        details.append(f"{name} (n°{candidate.id}, {rating})")
+    ids = ", ".join(f"n°{cid}" for cid in sorted(candidate_ids))
+    return (
+        f"Proposer {len(candidate_ids)} candidat(s) [{ids}] au client pour la "
+        f"{_mission_label(db, mission)} : {', '.join(details)}."
+    )
 
 
 def request_proposal(
@@ -336,14 +377,7 @@ def request_proposal(
     mission = _check_proposal(db, mission_id, data.candidate_ids)
     if _pending_exists(db, A.PROPOSE_CANDIDATES_TO_CLIENT, {"mission_id": mission_id}):
         raise DuplicatePendingApprovalError
-    candidates = db.scalars(
-        select(Candidate).where(Candidate.id.in_(data.candidate_ids)).order_by(Candidate.id)
-    )
-    names = ", ".join(f"{c.first_name} {c.last_name} (n°{c.id})" for c in candidates)
-    summary = (
-        f"Proposer {len(data.candidate_ids)} candidat(s) au client pour la "
-        f"{_mission_label(db, mission)} : {names}."
-    )
+    summary = _proposal_summary(db, mission, data.candidate_ids)
     payload = {
         "mission_id": mission.id,
         "mission_title": mission.title,
@@ -424,7 +458,8 @@ def execute_proposal(
 ) -> dict[str, Any]:
     """Create (or keep) one application per candidate and shortlist the `pending` ones.
 
-    Applications already further in the workflow (or rejected by a human) are left unchanged.
+    Applications already further in the workflow are left unchanged. One rejected since the request
+    is kept rejected and never part of `missions.proposal_sent` (what is sent to the client).
     One commit for the whole proposal. In this demo, "sending to the client" = this result
     plus a `missions.proposal_sent` event.
     """
@@ -481,7 +516,11 @@ def execute_proposal(
             events.publish("applications.created", payload)
         else:
             events.publish("applications.updated", {**payload, "changed": ["status"]})
-    application_ids = [o["application_id"] for o in outcomes if "application_id" in o]
+    application_ids = [
+        o["application_id"]
+        for o in outcomes
+        if "application_id" in o and o["status"] != ApplicationStatus.REJECTED.value
+    ]
     events.publish(
         "missions.proposal_sent",
         {

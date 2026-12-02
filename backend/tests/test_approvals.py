@@ -367,9 +367,17 @@ def proposal_setup(human_client: TestClient) -> tuple[dict[str, Any], list[int]]
     mission = make_mission(human_client, make_client(human_client)["id"], status="open")
     new = make_candidate(human_client)
     pending = make_application(human_client, mission_id=mission["id"])
-    rejected = make_application(human_client, mission_id=mission["id"])
-    human_client.patch(f"/applications/{rejected['id']}", json={"status": "rejected"})
-    return mission, [new["id"], pending["candidate_id"], rejected["candidate_id"]]
+    scored = make_application(
+        human_client, mission_id=mission["id"], score=82, score_explanation="Profil adapté."
+    )
+    return mission, [new["id"], pending["candidate_id"], scored["candidate_id"]]
+
+
+def reject_for_mission(human_client: TestClient, mission_id: int, candidate_id: int) -> None:
+    applications = get_json(human_client, f"/applications?mission_id={mission_id}")
+    application = next(a for a in applications if a["candidate_id"] == candidate_id)
+    response = human_client.patch(f"/applications/{application['id']}", json={"status": "rejected"})
+    assert response.status_code == 200, response.text
 
 
 def test_agent_proposal_then_approval(human_client: TestClient, agent_client: AgentClient) -> None:
@@ -382,12 +390,17 @@ def test_agent_proposal_then_approval(human_client: TestClient, agent_client: Ag
     approval = get_json(human_client, f"/approvals/{approval_id}")
     assert approval["action_type"] == "propose_candidates_to_client"
     assert approval["summary"].startswith(
-        f"Proposer 3 candidat(s) au client pour la mission n°{mission['id']} chez Aéroservices"
+        f"Proposer 3 candidat(s) [n°{candidate_ids[0]}, n°{candidate_ids[1]}, "
+        f"n°{candidate_ids[2]}] au client pour la mission n°{mission['id']} chez Aéroservices"
     )
+    assert f"(n°{candidate_ids[0]}, non évalué)" in approval["summary"]
+    assert f"(n°{candidate_ids[2]}, 82/100)" in approval["summary"]
     assert approval["payload_json"]["mission_title"] == mission["title"]
     # Nothing changed yet
     assert len(get_json(human_client, f"/applications?mission_id={mission['id']}")) == 2
 
+    # Rejected by a human between the request and the approval.
+    reject_for_mission(human_client, mission["id"], candidate_ids[2])
     events.clear_history()
     decision = approve(human_client, approval_id)
     assert decision.status_code == 200, decision.text
@@ -399,7 +412,38 @@ def test_agent_proposal_then_approval(human_client: TestClient, agent_client: Ag
     assert outcomes[rejected_id]["status"] == "rejected"
     created = get_json(human_client, f"/applications/{outcomes[new_id]['application_id']}")
     assert (created["status"], created["created_by"]) == ("shortlisted", "agent:orchestrator")
-    assert "missions.proposal_sent" in event_types()
+    sent = next(e for e in events.recent() if e.type == "missions.proposal_sent")
+    assert outcomes[rejected_id]["application_id"] not in sent.data["application_ids"]
+    assert len(sent.data["application_ids"]) == 2
+
+
+def test_rejected_candidate_cannot_be_proposed(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    mission, candidate_ids = proposal_setup(human_client)
+    reject_for_mission(human_client, mission["id"], candidate_ids[2])
+    for caller in (agent_client("orchestrator"), human_client):
+        response = caller.post(
+            f"/missions/{mission['id']}/proposals", json={"candidate_ids": candidate_ids}
+        )
+        assert response.status_code == 409
+        assert "already rejected" in response.json()["detail"]
+    assert get_json(human_client, "/approvals") == []
+
+
+def test_long_names_cannot_hide_a_proposed_candidate(
+    human_client: TestClient, agent_client: AgentClient
+) -> None:
+    mission = make_mission(human_client, status="open")
+    ids = [
+        make_candidate(human_client, first_name="A" * 100, last_name="B" * 100)["id"]
+        for _ in range(10)
+    ]
+    response = agent_client("orchestrator").post(
+        f"/missions/{mission['id']}/proposals", json={"candidate_ids": ids}
+    )
+    summary = get_json(human_client, f"/approvals/{response.json()['approval_id']}")["summary"]
+    assert all(f"n°{cid}" in summary.split("]")[0] for cid in ids)
 
 
 def test_human_proposal_is_direct(human_client: TestClient) -> None:

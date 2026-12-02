@@ -28,8 +28,13 @@ NOT_FOUND = "Mission not found"
 CLIENT_NOT_FOUND = "Client not found"
 INVALID_DATES = "end_date must be on or after start_date"
 HAS_APPLICATIONS = "Mission has applications: delete them first"
+DUPLICATE_MISSION = "The same mission (client, title, dates) already exists"
+AGENT_QUOTA = (
+    f"Agents may create {service.MAX_AGENT_MISSIONS_PER_DAY} missions per 24 h: ask a human"
+)
 NOT_OPEN = "Candidates can only be proposed for an open mission"
 PROPOSAL_PENDING = "A proposal for this mission is already waiting for approval"
+PROPOSAL_REJECTED = "A candidate was already rejected for this mission"
 PROPOSAL_CONFLICT = "Applications changed meanwhile: retry"
 
 
@@ -61,9 +66,18 @@ def get_mission(mission_id: int, db: DbSession):
 
 @router.post("", response_model=MissionRead, status_code=status.HTTP_201_CREATED)
 def create_mission(payload: MissionCreate, db: DbSession, principal: CurrentPrincipal):
-    """`created_by` is derived from the caller (`human` or `agent:<name>`)."""
+    """`created_by` is derived from the caller (`human` or `agent:<name>`).
+
+    Agent limits: an identical mission not closed yet, or too many missions in 24 h -> 409.
+    """
     try:
+        if principal.is_agent:
+            service.check_agent_creation(db, payload, created_by=principal.actor)
         return service.create(db, payload, created_by=principal.actor)
+    except service.DuplicateMissionError:
+        raise HTTPException(status.HTTP_409_CONFLICT, DUPLICATE_MISSION) from None
+    except service.AgentMissionQuotaError:
+        raise HTTPException(status.HTTP_409_CONFLICT, AGENT_QUOTA) from None
     except service.MissionClientNotFoundError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, CLIENT_NOT_FOUND) from None
 
@@ -118,6 +132,8 @@ def propose_candidates(
         raise HTTPException(status.HTTP_409_CONFLICT, NOT_OPEN) from None
     except approvals_service.ProposalCandidatesNotFoundError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    except approvals_service.ProposalRejectedCandidateError:
+        raise HTTPException(status.HTTP_409_CONFLICT, PROPOSAL_REJECTED) from None
     except approvals_service.DuplicatePendingApprovalError:
         raise HTTPException(status.HTTP_409_CONFLICT, PROPOSAL_PENDING) from None
     except approvals_service.ProposalConflictError:

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import events
 from app.schemas.common import TAG_MAX_ITEMS, TAG_MAX_LENGTH
+from app.services.missions import MAX_AGENT_MISSIONS_PER_DAY
 from tests.factories import make_application, make_client, make_mission, mission_payload
 
 
@@ -134,3 +135,31 @@ def test_delete_mission_with_applications_returns_409(human_client: TestClient) 
     make_application(human_client, mission_id=mission["id"])
     assert human_client.delete(f"/missions/{mission['id']}").status_code == 409
     assert human_client.get(f"/missions/{mission['id']}").status_code == 200
+
+
+def test_agent_cannot_duplicate_a_mission(human_client, agent_client):
+    payload = mission_payload(make_client(human_client)["id"])
+    orchestrator = agent_client("orchestrator")
+    first = orchestrator.post("/missions", json=payload)
+    assert first.status_code == 201, first.text
+    assert first.json()["created_by"] == "agent:orchestrator"
+    again = payload | {"title": payload["title"].upper()}
+    assert orchestrator.post("/missions", json=again).status_code == 409
+    # A human may, and a closed mission can be created again.
+    closed = human_client.patch(f"/missions/{first.json()['id']}", json={"status": "closed"})
+    assert closed.status_code == 200
+    assert orchestrator.post("/missions", json=payload).status_code == 201
+    assert human_client.post("/missions", json=payload).status_code == 201
+
+
+def test_agent_mission_quota(human_client, agent_client):
+    client_id = make_client(human_client)["id"]
+    orchestrator = agent_client("orchestrator")
+    for n in range(MAX_AGENT_MISSIONS_PER_DAY):
+        payload = mission_payload(client_id, title=f"Mission {n}")
+        assert orchestrator.post("/missions", json=payload).status_code == 201
+    extra = mission_payload(client_id, title="Une de trop")
+    refused = orchestrator.post("/missions", json=extra)
+    assert refused.status_code == 409
+    assert "ask a human" in refused.json()["detail"]
+    assert human_client.post("/missions", json=extra).status_code == 201
