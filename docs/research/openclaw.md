@@ -53,3 +53,11 @@ mcp: { servers: { interim: {
 ## Téléphones fictifs (ARCEP, art. 2.5.12 du plan national de numérotation)
 Racines réservées aux œuvres de fiction : 01 99 00, 02 61 91, 03 53 01, 04 65 71, 05 36 49, **06 39 98**.
 Source : annexe 1 à la décision Arcep 2018-0881 (consultation 2025), arcep.fr.
+
+## Points résolus sur l'image 2026.12.1 (2026-12-02)
+Source : doc embarquée (`/app/docs`), `openclaw config schema`, `openclaw config validate`, essais réels.
+- Outil MCP = `<serveur>__<outil>`, utilisable avec `*` dans `tools.allow` / `tools.deny` par agent.
+- Prompt = `AGENTS.md` du workspace, seul fichier injecté aussi dans les sous-agents.
+- `agents.ownership: "explicit"` obligatoire en multi-agents (plus de `default: true`).
+- Fixer `OPENCLAW_STATE_DIR` quand la config est montée ailleurs en lecture seule.
+- `allowFrom` : id Telegram numérique. Jeton de gateway vide : jeton temporaire généré au démarrage.

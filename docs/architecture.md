@@ -80,8 +80,8 @@ pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
 | Planificateur | Trouve et réserve des créneaux | `list_free_slots`, `book_interview` | léger |
 | Suivi | Relances, dossiers, messages | `get_candidate`, `send_candidate_message` | léger |
 
-> À vérifier dans la doc OpenClaw au démarrage de cette partie : façon native de déclarer plusieurs
-> agents et de déléguer. Repli si besoin : l'orchestrateur délègue via un outil MCP `delegate_to`.
+> Délégation native OpenClaw (`sessions_spawn`, `subagents.allowAgents`). Config : `openclaw/config/openclaw.json` ;
+> prompts : `openclaw/agents/*.md`, montés en lecture seule comme `AGENTS.md`.
 
 ## Workflows n8n (déterministes)
 1. **CV reçu** : formulaire du portail → webhook n8n → appel de l'agent Recruteur → résultat stocké → notification.

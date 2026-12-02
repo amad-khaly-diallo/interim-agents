@@ -1,0 +1,144 @@
+// OpenClaw 2026.12.1. Every key checked against `openclaw config schema` and the docs shipped in the
+// image (/app/docs). JSON5. No secret here: ${VAR} comes from the container environment.
+{
+  gateway: {
+    mode: "local",
+    port: 18789,
+    bind: "loopback", // unreachable from other containers; CLI through `docker compose exec`
+    auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
+    controlUi: { enabled: false },
+  },
+  discovery: { mdns: { mode: "off" } },
+  telemetry: { enabled: false },
+  update: { checkOnStart: false, auto: { enabled: false } },
+  browser: { enabled: false },
+  cron: { enabled: false },
+  skills: { allowBundled: [] },
+  plugins: { allow: ["anthropic", "telegram"], slots: { memory: "none" } },
+  hooks: { internal: { enabled: false } },
+
+  // Conversations quote CVs: a trapped one must not stay in context, nor be archived for long.
+  session: {
+    reset: { mode: "daily", atHour: 4 },
+    maintenance: { resetArchiveRetention: "7d" },
+  },
+
+  // Owner commands (/config, /mcp, /bash...) are not needed from Telegram.
+  commands: { bash: false, config: false, mcp: false, plugins: false, debug: false, restart: false },
+
+  agents: {
+    ownership: "explicit", // no default agent: Telegram reaches the orchestrator through `bindings`
+    defaults: {
+      skipBootstrap: true, // workspaces are mounted read-only from openclaw/agents/*.md
+      skills: [],
+      userTimezone: "Europe/Paris",
+      timeoutSeconds: 300,
+      model: { primary: "anthropic/claude-opus-5-5" },
+      modelPolicy: { allow: ["anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5"] },
+      subagents: {
+        maxSpawnDepth: 1, // a specialist never delegates
+        maxConcurrent: 3,
+        maxChildrenPerAgent: 3,
+        runTimeoutSeconds: 240,
+        requireAgentId: true,
+        allowAgents: [],
+      },
+    },
+    entries: {
+      // Talks to the human. Reads CVs, so: no shell, no files, no web.
+      orchestrator: {
+        workspace: "/agents/orchestrator",
+        model: { primary: "anthropic/claude-opus-5-5" },
+        subagents: {
+          delegationMode: "prefer",
+          allowAgents: ["recruiter", "scheduler", "followup"],
+          // Children inherit the caller's denies: without this they would lose their own MCP tools.
+          delegateToolsTo: ["recruiter", "scheduler", "followup"],
+        },
+        // Deny-only on purpose: OpenClaw refuses `delegateToolsTo` from an agent with an allowlist.
+        // Expected remaining tools: orchestrator__*, sessions_spawn, sessions_yield
+        // (check after any OpenClaw upgrade: a new core tool would not be denied).
+        tools: {
+          deny: [
+            "recruiter__*", "scheduler__*", "followup__*", "group:agents", "sessions",
+            "sessions_list", "sessions_history", "sessions_search", "conversations_list",
+            "subagents", "session_status", "suggest_task", "dismiss_task", "tts", "transcripts",
+            "sessions_create", "session_project", "presence", "github_identity_status",
+            "github_publish",
+          ],
+        },
+      },
+      recruiter: {
+        workspace: "/agents/recruiter",
+        model: { primary: "anthropic/claude-opus-5-5" },
+        tools: { allow: ["recruiter__*"] },
+      },
+      scheduler: {
+        workspace: "/agents/scheduler",
+        model: { primary: "anthropic/claude-haiku-5-5" },
+        tools: { allow: ["scheduler__*"] },
+      },
+      followup: {
+        workspace: "/agents/followup",
+        model: { primary: "anthropic/claude-haiku-5-5" },
+        tools: { allow: ["followup__*"] },
+      },
+    },
+  },
+
+  // Deny wins over every allow, for all agents.
+  tools: {
+    deny: [
+      "group:runtime", "group:fs", "group:web", "group:ui", "group:automation", "group:nodes",
+      "group:media", "group:memory", "group:messaging", "sessions_send", "conversations_send",
+      "conversations_turn", "*__prompts_*", "*__resources_*",
+    ],
+    exec: { mode: "deny" },
+    elevated: { enabled: false },
+    agentToAgent: { enabled: false },
+    sessions: { visibility: "tree" },
+    swarm: false,
+    codeMode: false,
+    toolSearch: false, // few tools per agent: expose them directly
+    loopDetection: { enabled: true },
+  },
+
+  // One MCP endpoint per agent, each with its own inbound token (never AGENT_TOKEN_*).
+  mcp: {
+    servers: {
+      orchestrator: {
+        url: "http://mcp-server:8100/orchestrator/mcp",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${MCP_TOKEN_ORCHESTRATOR}" },
+      },
+      recruiter: {
+        url: "http://mcp-server:8100/recruiter/mcp",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${MCP_TOKEN_RECRUITER}" },
+      },
+      scheduler: {
+        url: "http://mcp-server:8100/scheduler/mcp",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${MCP_TOKEN_SCHEDULER}" },
+      },
+      followup: {
+        url: "http://mcp-server:8100/followup/mcp",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${MCP_TOKEN_FOLLOWUP}" },
+      },
+    },
+  },
+
+  bindings: [{ agentId: "orchestrator", match: { channel: "telegram" } }],
+
+  channels: {
+    telegram: {
+      enabled: true, // long polling: outbound only
+      botToken: "${TELEGRAM_BOT_TOKEN}",
+      dmPolicy: "allowlist",
+      allowFrom: ["${TELEGRAM_ALLOWED_USER_ID}"],
+      groupPolicy: "disabled",
+      configWrites: false,
+    },
+  },
+}

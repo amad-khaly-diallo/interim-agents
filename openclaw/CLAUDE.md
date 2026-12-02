@@ -8,12 +8,12 @@ ou dans `docs/DECISIONS.md`.
 ## Contenu attendu
 ```
 openclaw/
-  config/            # configuration OpenClaw (montée dans le conteneur)
+  config/            # openclaw.json + git-disabled.sh (montés en lecture seule)
   agents/
     orchestrator.md  # rôle, règles, outils autorisés, format de réponse
     recruiter.md
     scheduler.md
-    follow-up.md
+    followup.md
   skills/            # skills OpenClaw maison (jamais de skills tiers non relus)
   scenarios/         # conversations de test attendues (entrée → comportement attendu)
 ```

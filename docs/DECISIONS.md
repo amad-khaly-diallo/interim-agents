@@ -69,3 +69,16 @@ pseudonymisation des outils ; il n'a ni le token ni la route réseau. Écarté :
 Un agent crée une mission sans validation (rien n'est envoyé, un humain valide toute suite), mais l'API
 refuse les doublons et plus de 10 missions par 24 h. Pourquoi : un CV piégé pourrait faire boucler l'agent ;
 un prompt n'est pas un contrôle. Écarté : mission en brouillon à ouvrir à la main (casse la fluidité).
+
+## 2026-12-02 · OpenClaw : délégation native, orchestrateur en liste d'interdictions
+Un sous-agent hérite des interdictions de son appelant ; `delegateToolsTo` lève celles de l'orchestrateur mais
+exige qu'il n'ait pas de liste `allow`. Spécialistes : liste d'autorisation stricte (`recruiter__*`…).
+Source : /app/docs/tools/subagents/tool-policy.md dans l'image 2026.12.1 (version épinglée), vérifié en réel.
+
+## 2026-12-02 · Claude Opus 5.5 pour raisonner, Haiku 5.5 pour exécuter
+Orchestrateur et recruteur (jugement sur des personnes) : Opus. Planificateur et suivi (2 outils) : Haiku.
+Pourquoi : coût, vitesse. `modelPolicy.allow` n'autorise que ces deux modèles (clé validée, effet non testé).
+
+## 2026-12-02 · `git` masqué dans le conteneur OpenClaw
+`sessions_spawn` accepte une URL de dépôt et l'a réellement clonée en test : le `AGENTS.md` d'un inconnu
+pourrait devenir du contexte de confiance. Consigne de prompt + binaire remplacé. Un prompt n'est pas un contrôle.

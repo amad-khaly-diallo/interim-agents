@@ -37,22 +37,29 @@
   dans docker-compose (non-root, lecture seule, réseaux `data`/`api`/`agents`). Chaîne MCP → API → base
   vérifiée en Docker sur une pile jetable. Relu par security-reviewer, d'où côté API : candidat refusé non
   proposable, score et ids dans le résumé de proposition, anti-doublon + 10 missions/24 h par agent.
+- 2026-12-02 : **OpenClaw 2026.12.1 fonctionne** avec Claude (Opus 5.5 orchestrateur/recruteur, Haiku 5.5
+  planificateur/suivi), délégation native, outils MCP par agent, testé sur pile Docker jetable (Telegram
+  désactivé). Scénarios joués : `openclaw/scenarios/`. CV piégés détectés, sans hausse de note mesurée
+  (témoins, 3 passages). Relu par security-reviewer : `git` masqué (clonage par `sessions_spawn` confirmé),
+  reset quotidien des sessions, modèles limités, `exec` refusé.
 
 ## En cours
 - (rien)
 
 ## Prochaines étapes
-1. **Utilisateur** : choisir le fournisseur LLM, créer le bot Telegram, remplir `.env` (4 `MCP_TOKEN_*`, clé
-   LLM, `TELEGRAM_BOT_TOKEN`). Sans cela, OpenClaw ne peut pas être testé en vrai.
-2. OpenClaw (voir `docs/research/openclaw.md`) : délégation native, MCP streamable-http vers
-   `http://mcp-server:8100/<agent>/mcp`, Telegram allowlist, réseau `agents` UNIQUEMENT, refuser
-   `exec`/`process` (ou sandbox) à l'orchestrateur, qui lit des CV.
+1. **Utilisateur** : `TELEGRAM_ALLOWED_USER_ID` (id numérique) dans `.env`, puis
+   `docker compose up -d --build openclaw`. Vérifier ensuite un message Telegram de bout en bout.
+2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
 3. Frontend : dashboard (SSE via fetch streaming, texte brut partout, file des validations), puis portail.
 4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
 5. Multi-agents, deux LLM, robot (+ outil `robot_command`), déploiement VPS (uvicorn `--proxy-headers`,
    `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens
+- Scores variables d'une session à l'autre (candidat #62 : 85 à 95) : comparer dans une même session.
+- `score_application` fait POST puis PATCH : un « error » 409 normal apparaît dans le journal.
+- OpenClaw : purger `openclaw_state` (transcriptions) lors d'un effacement RGPD ; orchestrateur en deny-only,
+  revérifier la liste de ses outils à chaque montée de version.
 - n8n : image `latest` à épingler et à durcir au moment des workflows.
 - MCP : refus côté MCP (validation, 401) seulement dans les logs serveur, pas dans `agent_actions` ;
   pas de limite de débit ; pseudonymisation par regex « au mieux ».
@@ -62,5 +69,5 @@
   (`test_source_contains_no_literal_invisible_characters`) protège le backend.
 
 ## Questions ouvertes
-- Fournisseur(s) de LLM et budget API.
+- Budget API (fournisseur choisi : Claude) ; second LLM pour la démo « deux LLM ».
 - VPS : fournisseur et nom de domaine.

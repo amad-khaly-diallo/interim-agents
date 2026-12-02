@@ -1,4 +1,4 @@
-# Les services openclaw, frontend et robot seront ajoutés au fur et à mesure du développement.
+# Les services frontend et robot seront ajoutés au fur et à mesure du développement.
 #
 # Trois réseaux, pour que la règle « agent -> MCP -> API -> base » soit aussi vraie au niveau réseau :
 #   data   : postgres <-> backend
@@ -91,6 +91,40 @@ services:
       retries: 6
       start_period: 10s
 
+  openclaw:
+    <<: *hardening
+    # Version épinglée : la config est validée contre ce schéma précis.
+    image: ghcr.io/openclaw/openclaw:2026.12.1
+    environment:
+      OPENCLAW_CONFIG_PATH: /run/config/openclaw.json
+      OPENCLAW_CONFIG_READONLY: "1"
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      OPENCLAW_STATE_DIR: /home/node/.openclaw   # sinon déduit du chemin de la config (lecture seule)
+      XDG_CACHE_HOME: /home/node/.openclaw/.cache
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_ID: ${TELEGRAM_ALLOWED_USER_ID:-}
+      MCP_TOKEN_ORCHESTRATOR: ${MCP_TOKEN_ORCHESTRATOR:-}
+      MCP_TOKEN_RECRUITER: ${MCP_TOKEN_RECRUITER:-}
+      MCP_TOKEN_SCHEDULER: ${MCP_TOKEN_SCHEDULER:-}
+      MCP_TOKEN_FOLLOWUP: ${MCP_TOKEN_FOLLOWUP:-}
+      TZ: Europe/Paris
+    volumes:
+      - openclaw_state:/home/node/.openclaw
+      - ./openclaw/config:/run/config:ro
+      # git masqué : sinon sessions_spawn peut cloner un dépôt externe (injection de prompt, testé).
+      - ./openclaw/config/git-disabled.sh:/usr/bin/git:ro
+      # AGENTS.md est le seul fichier de prompt injecté aussi dans les sous-agents.
+      - ./openclaw/agents/orchestrator.md:/agents/orchestrator/AGENTS.md:ro
+      - ./openclaw/agents/recruiter.md:/agents/recruiter/AGENTS.md:ro
+      - ./openclaw/agents/scheduler.md:/agents/scheduler/AGENTS.md:ro
+      - ./openclaw/agents/followup.md:/agents/followup/AGENTS.md:ro
+    # Aucun port publié ; réseau « agents » UNIQUEMENT (ni API, ni base).
+    networks: [agents]
+    depends_on:
+      mcp-server:
+        condition: service_healthy
+
   n8n:
     image: n8nio/n8n:latest
     restart: unless-stopped
@@ -113,3 +147,4 @@ networks:
 volumes:
   postgres_data:
   n8n_data:
+  openclaw_state:
