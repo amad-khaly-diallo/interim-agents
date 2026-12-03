@@ -59,7 +59,8 @@
   exécutions n8n non conservées, clé n8n par défaut refusée. 785 tests backend, 133 MCP, 78 frontend.
 
 ## En cours
-- Installation du workflow sur la pile principale : tokens à ajouter dans `.env` par l'utilisateur, puis `n8n-setup`.
+- Workflow « CV reçu » installé et publié sur la pile principale (accès vérifiés). Reste à l'utilisateur : créer le compte
+  propriétaire n8n (http://localhost:5678) et déposer une candidature fictive pour valider le vrai message Telegram.
 
 ## Prochaines étapes
 1. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
