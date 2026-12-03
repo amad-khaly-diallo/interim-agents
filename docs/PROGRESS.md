@@ -57,10 +57,11 @@
   Claude et un faux Telegram : CV normal 100, sans CACES 40, CV piégé 15 sans approval ; pannes OpenClaw et note absente
   signalées. Relu par security-reviewer : note non remplaçable par un agent, plafond de 30 évaluations/24 h compté en base,
   exécutions n8n non conservées, clé n8n par défaut refusée. 785 tests backend, 133 MCP, 78 frontend.
+- 2026-12-03 : « CV reçu » installé sur la pile principale et validé en réel (candidature fictive n°30, 65/100, message Telegram
+  reçu par l'utilisateur). Compte propriétaire n8n à créer par l'utilisateur (http://localhost:5678) si pas encore fait.
 
 ## En cours
-- Workflow « CV reçu » installé et publié sur la pile principale (accès vérifiés). Reste à l'utilisateur : créer le compte
-  propriétaire n8n (http://localhost:5678) et déposer une candidature fictive pour valider le vrai message Telegram.
+- (rien)
 
 ## Prochaines étapes
 1. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
