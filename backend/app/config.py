@@ -15,7 +15,8 @@ DEFAULT_DATABASE_URL = "postgresql+psycopg://interim:change-me@localhost:5432/in
 PLACEHOLDER = "change-me"
 MIN_SECRET_LENGTH = 32
 MIN_ADMIN_PASSWORD_LENGTH = 12
-AGENT_NAMES = ("orchestrator", "recruiter", "scheduler", "followup")
+# `n8n` is a service account, not an LLM: same token mechanism, allow-list and journal.
+AGENT_NAMES = ("orchestrator", "recruiter", "scheduler", "followup", "n8n")
 
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,11 @@ class Settings(BaseSettings):
     agent_token_recruiter: str = ""
     agent_token_scheduler: str = ""
     agent_token_followup: str = ""
+    agent_token_n8n: str = ""
+
+    # API -> n8n, when the portal receives an application. Empty or weak token -> disabled.
+    n8n_cv_webhook_url: str = ""
+    n8n_webhook_token: str = ""
 
     def agent_tokens(self) -> dict[str, str]:
         """Enabled agents only: {agent name: token}."""
@@ -76,6 +82,7 @@ class Settings(BaseSettings):
             f"AGENT_TOKEN_{name.upper()}": getattr(self, f"agent_token_{name}")
             for name in AGENT_NAMES
         }
+        named["N8N_WEBHOOK_TOKEN"] = self.n8n_webhook_token
         for env_name, value in named.items():
             if value and not is_strong_secret(value):
                 found.append(
@@ -115,9 +122,18 @@ class Settings(BaseSettings):
                     f"AGENT_TOKEN_{name.upper()} must be empty (agent disabled) or a random "
                     f"secret of at least {MIN_SECRET_LENGTH} characters in production"
                 )
+        if self.n8n_webhook_token and not is_strong_secret(self.n8n_webhook_token):
+            raise ValueError(
+                "N8N_WEBHOOK_TOKEN must be empty (disabled) or a random secret of at least "
+                f"{MIN_SECRET_LENGTH} characters in production"
+            )
         tokens = list(self.agent_tokens().values())
+        if self.n8n_webhook_token:
+            tokens.append(self.n8n_webhook_token)
         if len(set(tokens)) != len(tokens):
-            raise ValueError("Each AGENT_TOKEN_* must be different in production")
+            raise ValueError(
+                "Each AGENT_TOKEN_* (and N8N_WEBHOOK_TOKEN) must be different in production"
+            )
         return self
 
 

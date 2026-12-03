@@ -52,16 +52,20 @@
   Doctolib. Parcours complet vérifié dans le navigateur (avant les corrections de sécurité ci-après). Relu par
   security-reviewer : corps limité à 256 Ko, limiteurs, missions d'agents jamais publiées, effacement RGPD étendu au
   journal, étape neutre après l'entretien. 726 tests backend, 78 frontend, 133 MCP.
+- 2026-12-03 : **workflow n8n « CV reçu »** (`n8n/README.md`) : portail → n8n → hook OpenClaw (Caddy, une route) → Recruteur →
+  note relue dans l'API → Telegram. n8n 3.4.3 épinglé, import par `n8n-setup`. Testé de bout en bout sur une pile jetable avec
+  Claude et un faux Telegram : CV normal 100, sans CACES 40, CV piégé 15 sans approval ; pannes OpenClaw et note absente
+  signalées. Relu par security-reviewer : note non remplaçable par un agent, plafond de 30 évaluations/24 h compté en base,
+  exécutions n8n non conservées, clé n8n par défaut refusée. 785 tests backend, 133 MCP, 78 frontend.
 
 ## En cours
-- (rien)
+- Installation du workflow sur la pile principale : tokens à ajouter dans `.env` par l'utilisateur, puis `n8n-setup`.
 
 ## Prochaines étapes
-1. n8n : workflow « CV reçu » (candidature portail → agent Recruteur → notification).
-2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
-3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`), borne `/kiosk`.
-4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
-5. Multi-agents, deux LLM, robot (+ outil `robot_command`), déploiement VPS (uvicorn `--proxy-headers`,
+1. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
+2. Frontend : service Docker/Caddy (en-tête `frame-ancestors`), borne `/kiosk`.
+3. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
+4. Multi-agents, deux LLM, robot (+ outil `robot_command`), déploiement VPS (uvicorn `--proxy-headers`,
    `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens
@@ -75,7 +79,9 @@
   n'est pas enregistré (« Créée par » = auteur de la candidature) ; « Valider » actif avant la fin du chargement du contexte.
 - OpenClaw : purger `openclaw_state` (transcriptions) lors d'un effacement RGPD ; orchestrateur en deny-only,
   revérifier la liste de ses outils à chaque montée de version.
-- n8n : image `latest` à épingler et à durcir au moment des workflows.
+- CV reçu : le Recruteur lancé par le hook garde tous ses outils (il peut noter une autre candidature sans note) ; un agent
+  dédié limité par l'API serait plus strict. Fixer un plafond de dépense dans la console Anthropic. Le quota de 30/24 h peut
+  être épuisé par 6 IP (recruteur prévenu une fois). Pas de bouton « effacer la note » dans le dashboard (API seulement).
 - MCP : refus côté MCP (validation, 401) seulement dans les logs serveur, pas dans `agent_actions` ;
   pas de limite de débit ; pseudonymisation par regex « au mieux ».
 - Missions : détecter les critères discriminatoires (âge, sexe, origine) avant scoring.

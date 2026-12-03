@@ -95,3 +95,16 @@ seul un humain ouvre la réservation (revérifié sous verrou). Écarté : compt
 ## 2026-12-02 · Rien de ce que fait un agent n'est public sans humain
 Les missions créées par un agent fonctionnent en interne mais n'apparaissent jamais sur le portail. Pourquoi : un CV piégé
 pourrait sinon publier un texte sur Internet. Le portail n'annonce aucune décision : un humain la communique.
+
+## 2026-12-03 · n8n déclenche le Recruteur par une porte unique, sans écrire de prompt
+Gateway OpenClaw laissée en loopback ; un Caddy dans la même pile réseau n'ouvre que `POST /hooks/cv-received`. Le transform
+n'accepte que trois entiers : un jeton volé ne permet pas d'écrire une consigne. Source : /app/docs/gateway/config-hooks.md (2026.12.1).
+Écarté : `bind: lan` (expose tout le plan de contrôle) et `/hooks/agent` (message libre).
+
+## 2026-12-03 · n8n vérifie la note dans l'API au lieu de croire l'agent
+Le hook répond « lancé », pas « fait ». n8n relit la candidature, puis envoie un texte fixe (ids et note, jamais de texte de CV).
+Écarté : laisser OpenClaw envoyer la réponse du modèle sur Telegram (texte influençable par un CV piégé).
+
+## 2026-12-03 · Un agent ne remplace jamais une note existante (409)
+Pourquoi : l'évaluation est désormais déclenchée par un formulaire public ; un CV piégé ne doit pas réécrire la note des autres.
+Un humain efface la note avant une réévaluation. Reste possible : noter une candidature qui n'a pas encore de note.

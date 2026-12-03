@@ -75,6 +75,8 @@ AGENT_PERMISSIONS: dict[str, frozenset[Rule]] = {
         ("GET", "/candidates/{candidate_id}/messages"),
         ("POST", "/candidates/{candidate_id}/messages"),  # -> approval
     },
+    # Workflow `01-cv-received`: checks that the score was really saved. Nothing else.
+    "n8n": frozenset({("GET", "/applications/{application_id}")}),
 }
 
 # PATCH /applications: statuses an agent may set directly. `accepted` and `rejected` decide

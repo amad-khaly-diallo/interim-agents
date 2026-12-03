@@ -164,6 +164,8 @@ def test_erasure_leaves_no_candidate_text_in_any_table(
     long_note = {**body, "note": CV_MARK * 1_000}
     long_note_first = {"note": CV_MARK * 1_000, **body}
     slot = make_slot(human_client)
+    # An agent never replaces a score: a human clears it first, so that the PATCH below succeeds.
+    assert human_client.patch(path, json={"score": None}).status_code == 200
     calls = [
         (recruiter.post("/applications", json=body), 409),
         (recruiter.post("/applications", json={**body, "score": 999}), 422),

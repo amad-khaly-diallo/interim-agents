@@ -15,7 +15,31 @@
   cron: { enabled: false },
   skills: { allowBundled: [] },
   plugins: { allow: ["anthropic", "telegram"], slots: { memory: "none" } },
-  hooks: { internal: { enabled: false } },
+  // Inbound: n8n only, one path, Recruiter only, message built by the transform from three integers.
+  // Loopback like the rest of the gateway: the `openclaw-hooks` sidecar forwards this single path.
+  // Source: /app/docs/gateway/config-hooks.md (2026.12.1).
+  hooks: {
+    internal: { enabled: false },
+    enabled: true,
+    token: "${OPENCLAW_HOOKS_TOKEN}",
+    path: "/hooks",
+    allowedAgentIds: ["recruiter"],
+    allowRequestSessionKey: false,
+    transformsDir: "/run/config/hooks/transforms",
+    mappings: [
+      {
+        id: "cv-received",
+        match: { path: "cv-received" },
+        action: "agent",
+        agentId: "recruiter",
+        name: "CV reçu",
+        sessionMode: "isolated",
+        deliver: false, // n8n notifies, after reading the saved score in the API
+        timeoutSeconds: 240,
+        transform: { module: "cv-received.mjs" },
+      },
+    ],
+  },
 
   // Conversations quote CVs: a trapped one must not stay in context, nor be archived for long.
   session: {

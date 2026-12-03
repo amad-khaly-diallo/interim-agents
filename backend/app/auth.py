@@ -1,8 +1,9 @@
 """Authentication: who is calling the API?
 
 Two kinds of principals:
-- **agents** (orchestrator, recruiter, scheduler, followup), through the MCP server, with a
-  static service token per agent: `Authorization: Bearer <AGENT_TOKEN_...>`;
+- **agents** (orchestrator, recruiter, scheduler, followup), through the MCP server, and the
+  `n8n` service account, with a static service token each:
+  `Authorization: Bearer <AGENT_TOKEN_...>`;
 - **the human** of the dashboard, who logs in with `POST /auth/login` and then sends the
   returned JWT (HS256, `JWT_SECRET`, 8 h by default) as `Authorization: Bearer <jwt>`.
 

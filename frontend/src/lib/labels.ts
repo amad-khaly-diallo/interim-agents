@@ -66,6 +66,7 @@ export const AGENTS: Record<string, string> = {
   recruiter: "Recruteur",
   scheduler: "Planificateur",
   followup: "Suivi",
+  n8n: "Automatisation (n8n)",
   unknown: "Agent non identifié",
 };
 

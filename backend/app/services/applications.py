@@ -76,6 +76,10 @@ class InvalidScoreError(Exception):
     """Raised when the update would leave a score without explanation (-> 422)."""
 
 
+class ScoreAlreadySetError(Exception):
+    """Raised when an agent tries to replace or clear an existing score (-> 409)."""
+
+
 def event_payload(application: Application) -> dict[str, Any]:
     """Light payload (ids, status, score). Also used by the interviews service."""
     return {
@@ -170,9 +174,17 @@ def create(db: Session, data: ApplicationCreate, *, created_by: str) -> Applicat
     return application
 
 
-def update(db: Session, application_id: int, data: ApplicationUpdate) -> Application:
+def update(
+    db: Session, application_id: int, data: ApplicationUpdate, *, may_replace_score: bool = True
+) -> Application:
+    """`may_replace_score=False` for agents: a trapped CV must not rewrite other people's scores."""
     application = get(db, application_id, for_update=True)
     changes = data.model_dump(exclude_unset=True)
+
+    touches_score = not changes.keys().isdisjoint({"score", "score_explanation"})
+    if touches_score and application.score is not None and not may_replace_score:
+        db.rollback()  # release the row lock
+        raise ScoreAlreadySetError
 
     if "status" in changes:
         target = S(changes["status"])

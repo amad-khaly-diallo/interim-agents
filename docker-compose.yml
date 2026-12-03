@@ -1,9 +1,10 @@
 # Les services frontend et robot seront ajoutés au fur et à mesure du développement.
 #
-# Trois réseaux, pour que la règle « agent -> MCP -> API -> base » soit aussi vraie au niveau réseau :
+# Quatre réseaux, pour que la règle « agent -> MCP -> API -> base » soit aussi vraie au niveau réseau :
 #   data   : postgres <-> backend
 #   api    : backend <-> mcp-server, n8n
 #   agents : mcp-server <-> openclaw (OpenClaw ne peut joindre ni l'API ni la base)
+#   hooks  : n8n -> openclaw, une seule route (filtrée par openclaw-hooks), sans accès Internet
 # Chaque service ne reçoit que SES variables (pas de env_file global).
 
 x-hardening: &hardening
@@ -47,6 +48,9 @@ services:
       AGENT_TOKEN_RECRUITER: ${AGENT_TOKEN_RECRUITER:-}
       AGENT_TOKEN_SCHEDULER: ${AGENT_TOKEN_SCHEDULER:-}
       AGENT_TOKEN_FOLLOWUP: ${AGENT_TOKEN_FOLLOWUP:-}
+      AGENT_TOKEN_N8N: ${AGENT_TOKEN_N8N:-}
+      N8N_CV_WEBHOOK_URL: http://n8n:5678/webhook/cv-received
+      N8N_WEBHOOK_TOKEN: ${N8N_WEBHOOK_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     networks: [data, api]
@@ -99,6 +103,7 @@ services:
       OPENCLAW_CONFIG_PATH: /run/config/openclaw.json
       OPENCLAW_CONFIG_READONLY: "1"
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      OPENCLAW_HOOKS_TOKEN: ${OPENCLAW_HOOKS_TOKEN:-}   # vide = hooks désactivés
       OPENCLAW_STATE_DIR: /home/node/.openclaw   # sinon déduit du chemin de la config (lecture seule)
       XDG_CACHE_HOME: /home/node/.openclaw/.cache
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -119,30 +124,73 @@ services:
       - ./openclaw/agents/recruiter.md:/agents/recruiter/AGENTS.md:ro
       - ./openclaw/agents/scheduler.md:/agents/scheduler/AGENTS.md:ro
       - ./openclaw/agents/followup.md:/agents/followup/AGENTS.md:ro
-    # Aucun port publié ; réseau « agents » UNIQUEMENT (ni API, ni base).
-    networks: [agents]
+    # Aucun port publié ; ni API, ni base. « hooks » : n8n seulement (dans les deux sens).
+    networks: [agents, hooks]
     depends_on:
       mcp-server:
         condition: service_healthy
 
+  openclaw-hooks:
+    <<: *hardening
+    image: caddy:2.11.9-alpine
+    # Même pile réseau qu'OpenClaw : seul moyen d'atteindre sa gateway restée en loopback.
+    network_mode: "service:openclaw"
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    user: "65534:65534"
+    volumes:
+      - ./openclaw/config/hooks.Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      openclaw:
+        condition: service_healthy
+        restart: true   # nouvelle pile réseau si OpenClaw redémarre
+
   n8n:
-    image: n8nio/n8n:latest
+    image: n8nio/n8n:3.4.3   # épinglée : le workflow est testé avec cette version
     restart: unless-stopped
-    environment:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: &n8n-env
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
       GENERIC_TIMEZONE: Europe/Paris
       TZ: Europe/Paris
       N8N_SECURE_COOKIE: "false"   # dev local en http ; à retirer derrière HTTPS
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"   # heures ; 01-cv-received n'enregistre aucune exécution
     ports:
       - "127.0.0.1:5678:5678"
+    networks: [api, hooks]
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  # À lancer à la main, n8n déjà démarré : docker compose run --rm n8n-setup, puis restart n8n.
+  # Les secrets passent par ce conteneur éphémère, puis sont chiffrés dans les credentials n8n.
+  n8n-setup:
+    image: n8nio/n8n:3.4.3
+    profiles: [setup]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["sh", "/setup/import.sh"]
+    environment:
+      <<: *n8n-env
+      N8N_WEBHOOK_TOKEN: ${N8N_WEBHOOK_TOKEN:-}
+      OPENCLAW_HOOKS_TOKEN: ${OPENCLAW_HOOKS_TOKEN:-}
+      AGENT_TOKEN_N8N: ${AGENT_TOKEN_N8N:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_ID: ${TELEGRAM_ALLOWED_USER_ID:-}
     networks: [api]
     volumes:
       - n8n_data:/home/node/.n8n
+      - ./n8n:/setup:ro
 
 networks:
   data:
   api:
   agents:
+  hooks:
+    internal: true
 
 volumes:
   postgres_data:

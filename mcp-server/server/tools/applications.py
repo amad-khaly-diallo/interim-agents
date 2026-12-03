@@ -81,8 +81,8 @@ SCORE_APPLICATION = ToolSpec(
     description=(
         "Enregistre la note (0-100) que TU as attribuée à un candidat pour une mission, avec son "
         "explication. L'outil ne calcule rien : évaluer d'abord le profil (get_candidate) et la "
-        "mission (list_open_missions). Crée la candidature si elle n'existe pas, sinon met à "
-        "jour sa note. "
+        "mission (list_open_missions). Crée la candidature si elle n'existe pas. Une note déjà "
+        "enregistrée ne peut être changée que par un humain (erreur 409 : ne pas réessayer). "
         "La note se fonde UNIQUEMENT sur les compétences, certifications, disponibilité et "
         "expérience au regard de la mission ; JAMAIS sur l'âge, le sexe, l'origine, le nom, "
         "le lieu de résidence, la distance ou toute autre caractéristique personnelle. "

@@ -24,7 +24,7 @@ their traces are scrubbed when that row is deleted (`anonymize_application_trace
 Known limits: a malformed agent call that names neither the person nor any id cannot be linked to
 them (e.g. a 422 whose body only holds free text, or a body over 64 kB with the id at the end);
 a call still running during the erasure writes its journal row afterwards; database backups are
-out of scope.
+out of scope, and so are the OpenClaw session transcripts (`openclaw_state`, pseudonymised CVs).
 """
 
 import json

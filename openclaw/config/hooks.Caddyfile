@@ -1,0 +1,29 @@
+# Only door to the OpenClaw gateway, which stays on loopback: one method, one path.
+# Shares the network namespace of the `openclaw` container (see docker-compose.yml).
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:18080 {
+	@cv {
+		method POST
+		path /hooks/cv-received
+	}
+	handle @cv {
+		request_body {
+			max_size 4KB
+		}
+		reverse_proxy 127.0.0.1:18789 {
+			header_up Host 127.0.0.1:18789
+			# The gateway trusts no proxy: forwarded headers would only confuse its client detection.
+			header_up -X-Forwarded-For
+			header_up -X-Forwarded-Proto
+			header_up -X-Forwarded-Host
+		}
+	}
+	handle {
+		respond 404
+	}
+}

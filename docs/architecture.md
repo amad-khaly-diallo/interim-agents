@@ -55,7 +55,7 @@ Statuts candidat : `new → screened → shortlisted → interview → placed / 
 ## Catalogue des outils MCP
 Un serveur MCP par agent dans un seul process (`mcp-server/`) : `/<agent>/mcp`, chacun avec seulement
 ses outils. Entrée : Bearer `MCP_TOKEN_<AGENT>` (le seul secret connu d'OpenClaw). Sortie vers l'API :
-`AGENT_TOKEN_<AGENT>` + `X-Agent-Tool`. Réseaux Docker `data` / `api` / `agents` : OpenClaw ne joint que MCP.
+`AGENT_TOKEN_<AGENT>` + `X-Agent-Tool`. Réseaux Docker `data` / `api` / `agents` / `hooks` : OpenClaw ne joint que MCP et n8n (`hooks`).
 Le texte écrit par un candidat est renvoyé dans `<untrusted_data field="...">` (échappé) ; les CV sont
 pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
 
@@ -85,7 +85,8 @@ pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
 > prompts : `openclaw/agents/*.md`, montés en lecture seule comme `AGENTS.md`.
 
 ## Workflows n8n (déterministes)
-1. **CV reçu** : formulaire du portail → webhook n8n → appel de l'agent Recruteur → résultat stocké → notification.
+1. **CV reçu** (fait) : portail → API → webhook n8n (ids seulement) → hook OpenClaw `/hooks/cv-received` → Recruteur → MCP → API ;
+   n8n relit la note dans l'API (compte `n8n` : une seule route GET) puis prévient le recruteur sur Telegram. Voir `n8n/README.md`.
 2. **Relances quotidiennes** : chaque matin → candidatures sans réponse depuis 48 h → agent Suivi (avec validation).
 
 ## Démo cible (≈ 5 min) : voir `docs/demo-script.md`

@@ -41,6 +41,7 @@ def _test_credentials() -> Iterator[None]:
     patcher.setattr(settings, "dashboard_admin_email", ADMIN_EMAIL)
     patcher.setattr(settings, "dashboard_admin_password", ADMIN_PASSWORD)
     patcher.setattr(settings, "jwt_secret", secrets.token_urlsafe(48))
+    patcher.setattr(settings, "n8n_cv_webhook_url", "")  # no test ever calls a real n8n
     for name, token in AGENT_TOKENS.items():
         patcher.setattr(settings, f"agent_token_{name}", token)
     yield

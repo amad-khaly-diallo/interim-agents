@@ -41,6 +41,7 @@ EXPECTED: dict[str, set[tuple[str, str]]] = {
         ("GET", "/candidates/{candidate_id}/messages"),
         ("POST", "/candidates/{candidate_id}/messages"),
     },
+    "n8n": {("GET", "/applications/{application_id}")},
 }
 
 ROUTES = api_routes()

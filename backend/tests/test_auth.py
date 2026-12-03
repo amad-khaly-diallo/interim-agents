@@ -168,7 +168,7 @@ def test_jwt_revoked_when_admin_email_changes(
 # --- agents ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", sorted(AGENT_TOKENS))
+@pytest.mark.parametrize("name", sorted(set(AGENT_TOKENS) - {"n8n"}))  # n8n: one route only
 def test_agent_me(agent_client: Callable[[str], TestClient], name: str) -> None:
     response = agent_client(name).get("/auth/me")
     assert response.status_code == 200

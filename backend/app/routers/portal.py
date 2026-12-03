@@ -7,10 +7,21 @@ travels in the `X-Portal-Token` header, never in a URL (URLs end up in logs and 
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.models.application import Application
 from app.schemas.portal import (
     PortalAccessCreated,
     PortalApplicationCreate,
@@ -20,9 +31,9 @@ from app.schemas.portal import (
     PortalMissionRead,
     PortalSlotRead,
 )
+from app.services import cv_webhook, portal_limiter
 from app.services import interviews as interviews_service
 from app.services import portal as service
-from app.services import portal_limiter
 from app.services.candidates import CandidateEmailTakenError
 
 INVALID_TOKEN = "Invalid or expired portal access"
@@ -100,15 +111,33 @@ def list_open_missions(
 @router.post(
     "/applications", response_model=PortalAccessCreated, status_code=status.HTTP_201_CREATED
 )
-def submit_application(payload: PortalApplicationCreate, request: Request, db: DbSession):
+def submit_application(
+    payload: PortalApplicationCreate,
+    request: Request,
+    db: DbSession,
+    background: BackgroundTasks,
+):
     """The token is returned once and cannot be recovered.
 
     5 well-formed submissions per hour (a typo must not lock someone out), and 30 attempts per
     hour whatever their content (`app.request_limits`).
     """
     _refuse_if(portal_limiter.applications.hit(_ip(request)))
+
+    def evaluate_later(application: Application) -> None:
+        evaluate = cv_webhook.plan(db)
+        if evaluate is None:
+            return
+        background.add_task(
+            cv_webhook.notify,
+            application_id=application.id,
+            candidate_id=application.candidate_id,
+            mission_id=application.mission_id,
+            evaluate=evaluate,
+        )
+
     try:
-        return service.apply(db, payload)
+        return service.apply(db, payload, evaluate_later)
     except service.PortalMissionNotOpenError:
         raise HTTPException(status.HTTP_409_CONFLICT, MISSION_NOT_OPEN) from None
     except CandidateEmailTakenError:

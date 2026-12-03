@@ -19,6 +19,7 @@ The token is never logged, never part of an event, and only its SHA-256 is store
 
 import hashlib
 import secrets
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from zoneinfo import ZoneInfo
@@ -118,11 +119,16 @@ def _lock_mission(db: Session, mission_id: int) -> Mission | None:
     )
 
 
-def apply(db: Session, data: PortalApplicationCreate) -> PortalAccessCreated:
+def apply(
+    db: Session,
+    data: PortalApplicationCreate,
+    on_created: Callable[[Application], None] | None = None,
+) -> PortalAccessCreated:
     """Candidate, application and portal access are created by a single commit.
 
     An already known email raises `CandidateEmailTakenError`: the existing record is neither
     changed nor exposed (anyone can type someone else's email).
+    `on_created` is called once the application is committed (never for the honeypot).
     """
     token, expires_at = _new_token()
     created = PortalAccessCreated(access_token=token, expires_at=expires_at)
@@ -168,6 +174,8 @@ def apply(db: Session, data: PortalApplicationCreate) -> PortalAccessCreated:
     db.refresh(application)
     events.publish("candidates.created", candidates_service.event_payload(candidate))
     events.publish("applications.created", applications_service.event_payload(application))
+    if on_created is not None:
+        on_created(application)
     return created
 
 

@@ -27,6 +27,7 @@ REQUEST_ALONE = "Requesting 'accepted' or 'rejected' must be the only change of 
 CANNOT_INVITE = (
     "Application must be pending or shortlisted, without a scheduled interview, to invite to book"
 )
+ALREADY_SCORED = "This application already has a score: only a human may change or clear it"
 REQUEST_PENDING = "This status change is already waiting for approval"
 
 
@@ -88,13 +89,14 @@ def update_application(
     """Status changes follow a transition table (409 otherwise); a score needs an explanation.
 
     `accepted` (from `interview` only) and `rejected`: applied for a human; for an agent,
-    202 + pending approval. Agents may otherwise only set `shortlisted` (403).
+    202 + pending approval. Agents may otherwise only set `shortlisted` (403), and never replace
+    an existing score (409).
     """
     try:
         approval = approvals_service.gate_application_update(db, principal, application_id, payload)
         if approval is not None:
             return pending_approval_response(request, approval)
-        return service.update(db, application_id, payload)
+        return service.update(db, application_id, payload, may_replace_score=not principal.is_agent)
     except approvals_service.AgentStatusNotAllowedError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, AGENT_STATUS_FORBIDDEN) from None
     except approvals_service.StatusRequestNotAloneError:
@@ -103,6 +105,8 @@ def update_application(
         raise HTTPException(status.HTTP_409_CONFLICT, REQUEST_PENDING) from None
     except service.ApplicationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except service.ScoreAlreadySetError:
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_SCORED) from None
     except service.InvalidScoreError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     except service.InvalidStatusTransitionError as exc:
