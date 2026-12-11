@@ -71,6 +71,9 @@
   MCP, Telegram (`@agent_interim_bot` en écoute), 971 + 176 + 113 tests, aucun secret, ports en 127.0.0.1, CV piégé
   signalé. Corrigé : le seed place un entretien aujourd'hui (la borne n'avait rien à saluer). À faire : reseed de la
   base principale (créneaux du 02 au 15/12), tests navigateur. Bruit non bloquant : OpenClaw « transcript cold storage failed ».
+- 2026-12-11 : reseed fait (entretien n°1 aujourd'hui). Borne vue dans le navigateur : greet par entretien du jour affiché.
+  Corrigé : après un seed, les ids de `robot_commands` repartent à 1 et une borne ouverte les ignorait → recharger la borne.
+  **Voix KO** : le navigateur utilisé est Brave (0 voix, `synthesis-failed`) alors que `spd-say` marche.
 
 ## En cours
 - (rien)
