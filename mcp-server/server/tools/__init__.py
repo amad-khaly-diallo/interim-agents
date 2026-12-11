@@ -8,12 +8,14 @@ from server.tools.applications import SCORE_APPLICATION
 from server.tools.base import Route, ToolSpec
 from server.tools.candidates import GET_CANDIDATE, SEARCH_CANDIDATES
 from server.tools.clients import LIST_CLIENTS
+from server.tools.interviews import LIST_TODAY_INTERVIEWS
 from server.tools.messages import SEND_CANDIDATE_MESSAGE
 from server.tools.missions import (
     CREATE_MISSION,
     LIST_OPEN_MISSIONS,
     PROPOSE_CANDIDATES_TO_CLIENT,
 )
+from server.tools.robot import ROBOT_COMMAND
 from server.tools.scheduling import BOOK_INTERVIEW, LIST_FREE_SLOTS
 
 TOOLS: dict[str, ToolSpec] = {
@@ -29,6 +31,8 @@ TOOLS: dict[str, ToolSpec] = {
         CREATE_MISSION,
         PROPOSE_CANDIDATES_TO_CLIENT,
         SEND_CANDIDATE_MESSAGE,
+        ROBOT_COMMAND,
+        LIST_TODAY_INTERVIEWS,
     )
 }
 
@@ -43,6 +47,8 @@ AGENT_TOOLS: dict[str, tuple[str, ...]] = {
         "list_clients",
         "create_mission",
         "propose_candidates_to_client",
+        "robot_command",
+        "list_today_interviews",
     ),
     "followup": ("get_candidate", "send_candidate_message"),
 }

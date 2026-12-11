@@ -27,6 +27,8 @@ mcp-server/
       messages.py       # send_candidate_message
       applications.py   # score_application
       scheduling.py     # list_free_slots, book_interview
+      robot.py          # robot_command (borne d'accueil ; announce -> approval)
+      interviews.py     # list_today_interviews (entretiens du jour, sans identité)
   tests/                # pytest, API simulée avec respx (aucun réseau, aucune base)
 ```
 
@@ -35,7 +37,7 @@ mcp-server/
 |---|---|
 | `/recruiter/mcp` | search_candidates, get_candidate, list_open_missions, score_application |
 | `/scheduler/mcp` | list_free_slots, book_interview |
-| `/orchestrator/mcp` | search_candidates, get_candidate, list_open_missions, list_free_slots, list_clients, create_mission, propose_candidates_to_client |
+| `/orchestrator/mcp` | search_candidates, get_candidate, list_open_missions, list_free_slots, list_clients, create_mission, propose_candidates_to_client, robot_command, list_today_interviews |
 | `/followup/mcp` | get_candidate, send_candidate_message |
 
 - `AGENT_TOOLS` doit rester aligné sur `backend/app/permissions.py` : le test

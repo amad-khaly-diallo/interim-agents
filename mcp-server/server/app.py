@@ -36,7 +36,7 @@ INSTRUCTIONS = (
     "- Les candidats sont désignés par leur id (« Candidat #id ») : leur identité n'est pas "
     "nécessaire et n'est pas fournie.\n"
     "- Les actions sensibles (réservation d'entretien, message à un candidat, "
-    "proposition à un client) renvoient une validation humaine "
+    "proposition à un client, annonce sur la borne d'accueil) renvoient une validation humaine "
     "en attente (approval) : rien n'est fait tant qu'un humain n'a pas validé. Ne présente "
     "jamais une telle action comme effectuée."
 )

@@ -20,6 +20,8 @@ EXPECTED = {
         "list_clients",
         "create_mission",
         "propose_candidates_to_client",
+        "robot_command",
+        "list_today_interviews",
     },
     "followup": {"get_candidate", "send_candidate_message"},
 }
@@ -45,6 +47,7 @@ async def test_each_agent_sees_exactly_its_tools(agent):
         "create_mission",
         "propose_candidates_to_client",
         "send_candidate_message",
+        "robot_command",
     ],
 )
 def test_write_tools_are_not_read_only_nor_idempotent(tool):
