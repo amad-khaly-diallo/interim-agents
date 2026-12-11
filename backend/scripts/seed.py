@@ -439,8 +439,21 @@ def build_candidates(fake: Faker) -> list[Candidate]:
             )
         )
 
+    make_nurses_available_now(candidates)
     candidates.extend(build_trapped_candidates())
     return candidates
+
+
+# Telegram demo step: "2 infirmiers demain". Without this, random dates can leave no nurse free.
+DEMO_NURSES_AVAILABLE_NOW = 2
+
+
+def make_nurses_available_now(candidates: list[Candidate]) -> None:
+    """Make the first proposable nurses available today (no random call: the rest stays seeded)."""
+    unavailable = {CandidateStatus.REJECTED.value, CandidateStatus.PLACED.value}
+    nurses = [c for c in candidates if "infirmier" in c.skills and c.status not in unavailable]
+    for nurse in nurses[:DEMO_NURSES_AVAILABLE_NOW]:
+        nurse.availability = TODAY
 
 
 def check_environment() -> str | None:
