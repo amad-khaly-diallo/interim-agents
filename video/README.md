@@ -1,54 +1,15 @@
-# Remotion video
+# Vidéo de démo (Remotion)
 
-<p align="center">
-  <a href="https://github.com/remotion-dev/logo">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://github.com/remotion-dev/logo/raw/main/animated-logo-banner-dark.apng">
-      <img alt="Animated Remotion Logo" src="https://github.com/remotion-dev/logo/raw/main/animated-logo-banner-light.gif">
-    </picture>
-  </a>
-</p>
+Vidéo explicative en motion design, 1 min 17, 1920×1080, voix off française (Google, via `gTTS`).
+Mise en scène du fonctionnement à partir des données de démo fictives, pas un enregistrement d'écran.
 
-Welcome to your Remotion project!
-
-## Commands
-
-**Install Dependencies**
-
-```console
-npm i --loglevel=error
+```bash
+npm install
+npx remotion studio                                   # aperçu
+uv run --no-project --with gTTS python -I scripts/voiceover.py public/vo   # régénérer les voix
+npx remotion render InterimAgentsDemo out/interim-agents-demo.mp4         # rendu MP4
 ```
 
-**Start Preview**
-
-```console
-npm run dev
-```
-
-**Render video**
-
-```console
-npx remotion render
-```
-
-**Upgrade Remotion**
-
-```console
-npx remotion upgrade
-```
-
-## Docs
-
-Get started with Remotion by reading the [fundamentals page](https://www.remotion.dev/docs/the-fundamentals).
-
-## Help
-
-We provide help on our [Discord server](https://discord.gg/6VzzNDwUwV).
-
-## Issues
-
-Found an issue with Remotion? [File an issue here](https://github.com/remotion-dev/remotion/issues/new).
-
-## License
-
-Note that for some entities a company license is needed. [Read the terms here](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md).
+- Scènes : `src/scenes.tsx` ; enchaînement, durées et voix : `src/Video.tsx` ; style : `src/theme.tsx`.
+- Si une phrase change, vérifier sa durée (le script l'affiche) et allonger la scène dans `src/Video.tsx`
+  et le total dans `src/Root.tsx`.

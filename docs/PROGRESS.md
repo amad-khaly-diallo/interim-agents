@@ -96,7 +96,8 @@ Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à
 3. **CV piégé** : choisir comment le déclencher en direct (dépôt portail ou demande Telegram), vérifier qu'il est
    signalé et que la note reste cohérente (87/100 vu avant le reseed, 15 le 03/12) ; montrer tokens/coût dans `/agents`.
 4. **Script de démo** final (5 min, sans borne) + schéma d'architecture (`docs/schema-projet-*.png`, à commiter ou non).
-5. **Vidéo** (plan B) + captures, enregistrées après une répétition complète qui passe.
+5. ~~Vidéo~~ faite le 11/12 : `video/` (Remotion, voix Google), MP4 dans `~/Videos/interim-agents-demo.mp4`.
+   Scène Telegram et ligne 403 = mise en scène. Reste : captures d'écran.
 6. **GitHub** : aucun remote. Relecture security-reviewer, README, puis création du dépôt et push (validation utilisateur).
 7. 17/12 : reseed + `/demo-check` (créneaux et disponibilités sont relatifs à la date du seed).
 Après l'entretien : relances en double, front Docker/Caddy, n8n → client, deux LLM, VPS.
