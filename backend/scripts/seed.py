@@ -636,6 +636,18 @@ def build_slots(fake: Faker) -> list[Slot]:
     return slots
 
 
+def build_today_slot(fake: Faker) -> Slot:
+    """One slot later today, booked by the first seeded interview, so the reception kiosk has an
+    "interview of the day" to greet. Free slots still start tomorrow: none bookable in the past."""
+    now = datetime.now(PARIS)
+    start = (now + timedelta(minutes=SLOT_MINUTES)).replace(second=0, microsecond=0)
+    start -= timedelta(minutes=start.minute % SLOT_MINUTES)
+    latest = datetime.combine(TODAY, time(23, 0), tzinfo=PARIS)
+    start = min(start, latest)
+    ends_at = start + timedelta(minutes=SLOT_MINUTES)
+    return Slot(starts_at=start, ends_at=ends_at, recruiter=fake.name())
+
+
 def build_interviews(applications: list[Application], slots: list[Slot]) -> list[Interview]:
     """Book a few interviews with the API rules: only `shortlisted` applications, one scheduled
     interview per application, slot marked booked, application moved to `interview`."""
@@ -822,7 +834,8 @@ def main() -> int:
         db.flush()
 
         applications = build_applications(candidates, missions)
-        slots = build_slots(fake)
+        # The today slot comes first: build_interviews books slots[0], slots[7], slots[14].
+        slots = [build_today_slot(fake), *build_slots(fake)]
         db.add_all(applications + slots)
         db.flush()
 
