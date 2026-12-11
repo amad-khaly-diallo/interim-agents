@@ -78,6 +78,10 @@
 - 2026-12-11 : parcours portail vérifié dans le navigateur : candidature fictive n°27 (cariste) → n8n → Recruteur 100/100
   avec explication (3 lectures + 1 PATCH au journal) → invitation par un humain → réservation au portail (entretien n°4,
   14/12 10:00, `booked_via=portal`, invitation consommée). Reste : Telegram « 2 infirmiers demain », plan B (vidéo).
+- 2026-12-11 : Telegram. « Lariboisière » (vrai nom, absent du seed) → l'orchestrateur s'arrête : script de démo corrigé
+  (Centre hospitalier des Quatre Vents, client n°7). 2e essai : mission n°16 créée, Recruteur délégué, mais aucun infirmier
+  disponible demain (seed aléatoire) → repli sur la mission n°12 de janvier, proposition d'1 candidat (approval n°3).
+  Corrigé : le seed rend 2 infirmiers disponibles aujourd'hui. À rejouer après un reseed.
 
 ## En cours
 - (rien)
