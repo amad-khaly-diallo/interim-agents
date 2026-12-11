@@ -51,6 +51,7 @@ services:
       AGENT_TOKEN_N8N: ${AGENT_TOKEN_N8N:-}
       N8N_CV_WEBHOOK_URL: http://n8n:5678/webhook/cv-received
       N8N_WEBHOOK_TOKEN: ${N8N_WEBHOOK_TOKEN:-}
+      KIOSK_TOKEN: ${KIOSK_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     networks: [data, api]

@@ -30,6 +30,7 @@ EXPECTED: dict[str, set[tuple[str, str]]] = {
         ("GET", "/candidates/{candidate_id}/messages"),
         ("POST", "/missions"),
         ("POST", "/missions/{mission_id}/proposals"),
+        ("POST", "/robot/commands"),
     },
     "recruiter": ME
     | reads("candidates", "missions", "applications")
@@ -46,11 +47,15 @@ EXPECTED: dict[str, set[tuple[str, str]]] = {
 
 ROUTES = api_routes()
 
-# Public, but they need a candidate token: 401 for everyone else, whatever the Authorization.
+# Public, but they need a candidate or kiosk token: 401 for everyone else, whatever the
+# Authorization.
 PORTAL_TOKEN_ROUTES = {
     ("GET", "/portal/application"),
     ("GET", "/portal/slots"),
     ("POST", "/portal/interviews"),
+    ("GET", "/kiosk/commands"),
+    ("GET", "/kiosk/stream"),
+    ("POST", "/kiosk/commands/{command_id}/status"),
 }
 EXPECTED_PUBLIC = PORTAL_TOKEN_ROUTES | {
     ("GET", "/health"),
@@ -81,7 +86,9 @@ def test_invariants(name: str) -> None:
     for method, template in AGENT_PERMISSIONS[name]:
         assert method != "DELETE"
         assert "booking-invitation" not in template
-        assert not template.startswith("/portal")
+        assert not template.startswith(("/portal", "/kiosk"))
+        if template.startswith("/robot"):
+            assert (name, method, template) == ("orchestrator", "POST", "/robot/commands")
         assert not template.startswith(("/approvals", "/agent-actions", "/events"))
         assert not (template.startswith("/auth") and template != "/auth/me")
         if template.startswith(("/clients", "/slots")):

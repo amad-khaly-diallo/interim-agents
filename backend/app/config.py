@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     n8n_cv_webhook_url: str = ""
     n8n_webhook_token: str = ""
 
+    # Reception kiosk (`/kiosk/*`, header `X-Kiosk-Token`). Empty or weak token -> kiosk disabled.
+    kiosk_token: str = ""
+
     def agent_tokens(self) -> dict[str, str]:
         """Enabled agents only: {agent name: token}."""
         tokens = {name: getattr(self, f"agent_token_{name}") for name in AGENT_NAMES}
@@ -83,13 +86,30 @@ class Settings(BaseSettings):
             for name in AGENT_NAMES
         }
         named["N8N_WEBHOOK_TOKEN"] = self.n8n_webhook_token
+        named["KIOSK_TOKEN"] = self.kiosk_token
         for env_name, value in named.items():
             if value and not is_strong_secret(value):
                 found.append(
                     f"{env_name} is a placeholder or shorter than {MIN_SECRET_LENGTH} characters: "
                     "the matching feature is disabled"
                 )
+        found.extend(self.kiosk_token_reuse())
         return found
+
+    def kiosk_token_reuse(self) -> list[str]:
+        """KIOSK_TOKEN must not equal JWT_SECRET nor DASHBOARD_ADMIN_PASSWORD (values never
+        logged): a leaked kiosk (a device in a public hall) must not open the dashboard."""
+        if not self.kiosk_token:
+            return []
+        reused = {
+            "JWT_SECRET": self.jwt_secret,
+            "DASHBOARD_ADMIN_PASSWORD": self.dashboard_admin_password,
+        }
+        return [
+            f"KIOSK_TOKEN must be different from {name}"
+            for name, value in reused.items()
+            if value and value == self.kiosk_token
+        ]
 
     @model_validator(mode="after")
     def _check_production_safety(self) -> "Settings":
@@ -127,12 +147,22 @@ class Settings(BaseSettings):
                 "N8N_WEBHOOK_TOKEN must be empty (disabled) or a random secret of at least "
                 f"{MIN_SECRET_LENGTH} characters in production"
             )
+        if self.kiosk_token and not is_strong_secret(self.kiosk_token):
+            raise ValueError(
+                "KIOSK_TOKEN must be empty (kiosk disabled) or a random secret of at least "
+                f"{MIN_SECRET_LENGTH} characters in production"
+            )
+        reuse = self.kiosk_token_reuse()
+        if reuse:
+            raise ValueError(reuse[0] + " in production")
         tokens = list(self.agent_tokens().values())
-        if self.n8n_webhook_token:
-            tokens.append(self.n8n_webhook_token)
+        for extra in (self.n8n_webhook_token, self.kiosk_token):
+            if extra:
+                tokens.append(extra)
         if len(set(tokens)) != len(tokens):
             raise ValueError(
-                "Each AGENT_TOKEN_* (and N8N_WEBHOOK_TOKEN) must be different in production"
+                "Each AGENT_TOKEN_* (and N8N_WEBHOOK_TOKEN, KIOSK_TOKEN) must be different in "
+                "production"
             )
         return self
 

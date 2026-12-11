@@ -23,7 +23,8 @@ must log in again and reconnect. At most `events.MAX_SUBSCRIBERS` streams at onc
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -65,20 +66,28 @@ async def event_stream(
     heartbeat_seconds: float = HEARTBEAT_SECONDS,
     max_events: int | None = None,
     expires_at: datetime | None = None,
+    transform: Callable[[events.Event], events.Event | None] | None = None,
+    end_message: str = EXPIRED_EVENT,
 ) -> AsyncIterator[str]:
     """Replay the history after `last_event_id`, then live events, with heartbeats.
 
-    Ends at `expires_at` (dashboard JWT expiry) with an `auth.expired` event.
+    Ends at `expires_at` with `end_message` (default: the `auth.expired` event of the dashboard
+    JWT expiry; the kiosk stream sends `stream.reconnect` after its maximum duration).
+    `transform` (kiosk stream) filters and projects events: None = not sent (and not counted).
 
     The caller subscribes *before* calling this so no event can fall between the replay and
     the live part; duplicates (in both) are skipped by id.
     """
     sent = 0
     last_sent = 0
+    last_write = time.monotonic()
     try:
         yield "retry: 3000\n\n"
         if last_event_id is not None:
-            for event in events.since(last_event_id):
+            for raw in events.since(last_event_id):
+                event = transform(raw) if transform else raw
+                if event is None:
+                    continue
                 yield format_event(event)
                 last_sent, sent = event.id, sent + 1
                 if max_events is not None and sent >= max_events:
@@ -88,18 +97,25 @@ async def event_stream(
             if expires_at is not None:
                 remaining = (expires_at - datetime.now(UTC)).total_seconds()
                 if remaining <= 0:
-                    yield EXPIRED_EVENT
+                    yield end_message
                     return
                 timeout = min(timeout, remaining)
             try:
-                event = await asyncio.wait_for(subscription.queue.get(), timeout)
+                raw = await asyncio.wait_for(subscription.queue.get(), timeout)
             except TimeoutError:
                 if expires_at is None or datetime.now(UTC) < expires_at:
                     yield ": heartbeat\n\n"
+                    last_write = time.monotonic()
                 continue
-            if event.id <= last_sent:
+            event = transform(raw) if transform else raw
+            if event is None or event.id <= last_sent:
+                # Filtered-out events still reset the wait: keep the connection alive anyway.
+                if time.monotonic() - last_write >= heartbeat_seconds:
+                    yield ": heartbeat\n\n"
+                    last_write = time.monotonic()
                 continue
             yield format_event(event)
+            last_write = time.monotonic()
             last_sent, sent = event.id, sent + 1
             if max_events is not None and sent >= max_events:
                 return

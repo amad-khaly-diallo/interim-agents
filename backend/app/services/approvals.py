@@ -2,7 +2,8 @@
 
 Flow:
 1. An agent calls a sensitive route (book an interview, message a candidate, propose
-   candidates to a client, accept or reject an application). Nothing is executed: the request
+   candidates to a client, accept or reject an application, have the reception kiosk announce
+   a free text). Nothing is executed: the request
    is validated against the database (same checks as the real action), then stored as a
    `pending` approval, and the route answers `202 {"approval_id": ..., "status": "pending"}`.
 2. A human approves it: the action is executed through the existing services. The approval's
@@ -35,6 +36,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -57,9 +59,11 @@ from app.schemas.application import ApplicationUpdate
 from app.schemas.candidate_message import CandidateMessageCreate
 from app.schemas.interview import InterviewCreate
 from app.schemas.mission import MissionProposalCreate
+from app.schemas.robot_command import AnnounceCommand, AnnouncePayload
 from app.services import applications as applications_service
 from app.services import candidate_messages as messages_service
 from app.services import interviews as interviews_service
+from app.services import robot_commands as robot_commands_service
 from app.services.candidates import CandidateNotFoundError
 from app.services.missions import MissionNotFoundError
 
@@ -138,6 +142,9 @@ _EXECUTION_ERRORS: dict[type[Exception], str] = {
     MissionNotFoundError: "Mission no longer exists",
     MissionNotOpenError: "Mission is no longer open",
     ProposalConflictError: "Applications changed meanwhile",
+    # A stored request that no longer passes today's validation (e.g. a `robot_announce` text
+    # accepted before the character rules were tightened).
+    ValidationError: "The request no longer passes validation",
 }
 
 
@@ -456,6 +463,23 @@ def gate_application_update(
     return None
 
 
+def request_robot_announce(db: Session, principal: Principal, data: AnnounceCommand) -> Approval:
+    """The text stays in `payload_json` (display it as plain text); the summary gives its length.
+
+    Counts in the agent's hourly robot quota (`AgentQuotaExceededError`, 429). An identical
+    pending announce -> 409.
+    """
+    robot_commands_service.check_agent_quota(db, principal)
+    text = data.payload.text
+    if _pending_exists(db, A.ROBOT_ANNOUNCE, {"text": text}):
+        raise DuplicatePendingApprovalError
+    summary = (
+        f"Faire annoncer par la borne d'accueil un texte de {len(text)} caractères, à la demande "
+        f"de l'agent {principal.name}. Lire le texte proposé avant de valider."
+    )
+    return _create(db, principal, A.ROBOT_ANNOUNCE, {"command": "announce", "text": text}, summary)
+
+
 # --- execution ------------------------------------------------------------------------------
 
 
@@ -580,12 +604,24 @@ def _status_executor(
     return execute
 
 
+def _execute_robot_announce(db: Session, approval: Approval) -> dict[str, Any]:
+    """Re-validated by the schema; the kiosk's 10-minute freshness starts now."""
+    data = AnnounceCommand(
+        command="announce", payload=AnnouncePayload(text=approval.payload_json["text"])
+    )
+    command = robot_commands_service.create(
+        db, data, created_by=f"agent:{approval.agent}", approval_id=approval.id
+    )
+    return {"robot_command_id": command.id}
+
+
 _EXECUTORS: dict[ApprovalActionType, Callable[[Session, Approval], dict[str, Any]]] = {
     A.BOOK_INTERVIEW: _execute_book_interview,
     A.SEND_CANDIDATE_MESSAGE: _execute_message,
     A.PROPOSE_CANDIDATES_TO_CLIENT: _execute_proposal,
     A.ACCEPT_APPLICATION: _status_executor(ApplicationStatus.ACCEPTED),
     A.REJECT_APPLICATION: _status_executor(ApplicationStatus.REJECTED),
+    A.ROBOT_ANNOUNCE: _execute_robot_announce,
 }
 
 

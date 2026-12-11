@@ -10,6 +10,7 @@ from app.models.client import Client, Sector
 from app.models.interview import BookedVia, Interview, InterviewStatus
 from app.models.mission import Mission, MissionStatus
 from app.models.portal_access import PortalAccess
+from app.models.robot_command import RobotCommand, RobotCommandStatus, RobotCommandType
 from app.models.slot import Slot
 
 __all__ = [
@@ -31,6 +32,9 @@ __all__ = [
     "Mission",
     "MissionStatus",
     "PortalAccess",
+    "RobotCommand",
+    "RobotCommandStatus",
+    "RobotCommandType",
     "Sector",
     "Slot",
 ]

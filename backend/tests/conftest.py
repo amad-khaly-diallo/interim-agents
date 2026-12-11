@@ -6,7 +6,8 @@ generated for this test session (never the values of the developer's `.env`).
 Clients:
 - `anon_client`: no credentials;
 - `human_client`: dashboard human (JWT obtained through `POST /auth/login`);
-- `agent_client("recruiter")`: factory, client authenticated with that agent's service token.
+- `agent_client("recruiter")`: factory, client authenticated with that agent's service token;
+- `kiosk_client`: reception kiosk (`X-Kiosk-Token`).
 """
 
 import secrets
@@ -24,7 +25,7 @@ from app.config import AGENT_NAMES, settings
 from app.db import get_db
 from app.main import app
 from app.models import Base
-from app.services import login_limiter, portal_limiter
+from app.services import kiosk, login_limiter, portal_limiter
 
 APP_URL = make_url(settings.database_url)
 TEST_DB_NAME = f"{APP_URL.database}_test"
@@ -33,6 +34,7 @@ TEST_URL = APP_URL.set(database=TEST_DB_NAME)
 ADMIN_EMAIL = "admin.test@example.com"
 ADMIN_PASSWORD = secrets.token_urlsafe(24)
 AGENT_TOKENS = {name: secrets.token_urlsafe(32) for name in AGENT_NAMES}
+KIOSK_TOKEN = secrets.token_urlsafe(32)
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -42,6 +44,7 @@ def _test_credentials() -> Iterator[None]:
     patcher.setattr(settings, "dashboard_admin_password", ADMIN_PASSWORD)
     patcher.setattr(settings, "jwt_secret", secrets.token_urlsafe(48))
     patcher.setattr(settings, "n8n_cv_webhook_url", "")  # no test ever calls a real n8n
+    patcher.setattr(settings, "kiosk_token", KIOSK_TOKEN)
     for name, token in AGENT_TOKENS.items():
         patcher.setattr(settings, f"agent_token_{name}", token)
     yield
@@ -111,6 +114,7 @@ def _app(db_session: Session) -> Iterator[None]:
     events.clear_history()
     login_limiter.clear()
     portal_limiter.clear()
+    kiosk.clear()
     audit.unknown_limiter.reset()
     yield
     app.dependency_overrides.clear()
@@ -146,3 +150,9 @@ def agent_client(_app: None) -> Iterator[Callable[[str], TestClient]]:
             return stack.enter_context(TestClient(app, headers=bearer(AGENT_TOKENS[name])))
 
         yield _make
+
+
+@pytest.fixture()
+def kiosk_client(_app: None) -> Iterator[TestClient]:
+    with TestClient(app, headers={"X-Kiosk-Token": KIOSK_TOKEN}) as test_client:
+        yield test_client

@@ -24,6 +24,7 @@ class ApprovalActionType(StrEnum):
     PROPOSE_CANDIDATES_TO_CLIENT = "propose_candidates_to_client"
     ACCEPT_APPLICATION = "accept_application"
     REJECT_APPLICATION = "reject_application"  # an agent's recommendation to reject
+    ROBOT_ANNOUNCE = "robot_announce"  # free text spoken by the reception kiosk
 
 
 SUMMARY_MAX_LENGTH = 500

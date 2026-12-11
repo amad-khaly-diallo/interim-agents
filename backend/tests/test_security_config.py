@@ -67,6 +67,51 @@ def test_production_rejects_shared_agent_tokens() -> None:
         Settings(**SAFE_PROD, agent_token_recruiter="a" * 40, agent_token_followup="a" * 40)
 
 
+@pytest.mark.parametrize("token", ["change-me", "k" * 31, "change-me" + "k" * 40])
+def test_production_rejects_weak_kiosk_token(token: str) -> None:
+    with pytest.raises(ValidationError, match="KIOSK_TOKEN"):
+        Settings(**SAFE_PROD, kiosk_token=token)
+
+
+def test_production_rejects_kiosk_token_shared_with_an_agent() -> None:
+    with pytest.raises(ValidationError, match="different"):
+        Settings(**SAFE_PROD, agent_token_orchestrator="a" * 40, kiosk_token="a" * 40)
+
+
+def test_production_rejects_kiosk_token_equal_to_jwt_secret() -> None:
+    with pytest.raises(ValidationError, match="KIOSK_TOKEN must be different from JWT_SECRET"):
+        Settings(**SAFE_PROD, kiosk_token=SAFE_SECRET)
+
+
+def test_production_rejects_kiosk_token_equal_to_admin_password() -> None:
+    with pytest.raises(ValidationError, match="DASHBOARD_ADMIN_PASSWORD"):
+        Settings(**SAFE_PROD, dashboard_admin_password="p" * 40, kiosk_token="p" * 40)
+
+
+def test_kiosk_token_reuse_warns_in_development(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING", logger="app.config"):
+        Settings(
+            app_env="development",
+            jwt_secret="j" * 40,
+            dashboard_admin_password="d" * 40,
+            kiosk_token="j" * 40,
+            _env_file=None,
+        )
+    assert "KIOSK_TOKEN must be different from JWT_SECRET" in caplog.text
+    assert "j" * 40 not in caplog.text
+
+
+def test_production_accepts_empty_or_strong_kiosk_token() -> None:
+    assert Settings(**SAFE_PROD, kiosk_token="").kiosk_token == ""
+    assert Settings(**SAFE_PROD, kiosk_token="k" * 40).kiosk_token == "k" * 40
+
+
+def test_weak_kiosk_token_warns_in_development(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING", logger="app.config"):
+        Settings(app_env="development", kiosk_token="kiosk-dev", _env_file=None)
+    assert "KIOSK_TOKEN" in caplog.text and "kiosk-dev" not in caplog.text
+
+
 @pytest.mark.parametrize("password", ["change-me", "short"])
 def test_production_rejects_weak_admin_password(password: str) -> None:
     with pytest.raises(ValidationError, match="DASHBOARD_ADMIN_PASSWORD"):

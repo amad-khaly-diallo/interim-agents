@@ -9,18 +9,22 @@ Invariants checked by `tests/test_permissions.py`:
 - no agent may invite a candidate to book (`booking-invitation`);
 - no agent may decide an approval, read the approvals queue, the agent journal or the event
   stream, or write clients or slots;
+- no agent may call the kiosk routes (`/kiosk/...`) nor read the robot commands list; only the
+  orchestrator may create robot commands;
 - every listed pair is a real route of the application.
 
 Some routes also behave differently for agents (see `app.services.approvals`): booking an
 interview, messaging a candidate, proposing candidates to a client, accepting or rejecting an
-application create a pending approval (202) instead of acting.
+application, having the kiosk announce a free text create a pending approval (202) instead of
+acting.
 """
 
 Rule = tuple[str, str]
 
 # Callable without credentials. /docs and /openapi.json are not API routes: they are disabled
 # in production by `app.main`.
-# The candidate portal has its own per-application token (`X-Portal-Token`), checked by its router.
+# The candidate portal has its own per-application token (`X-Portal-Token`), checked by its router;
+# the reception kiosk has a shared token (`X-Kiosk-Token`), checked by its router.
 PUBLIC_ROUTES: frozenset[Rule] = frozenset(
     {
         ("GET", "/health"),
@@ -30,9 +34,15 @@ PUBLIC_ROUTES: frozenset[Rule] = frozenset(
         ("GET", "/portal/application"),
         ("GET", "/portal/slots"),
         ("POST", "/portal/interviews"),
+        ("GET", "/kiosk/commands"),
+        ("GET", "/kiosk/stream"),
+        ("POST", "/kiosk/commands/{command_id}/status"),
     }
 )
 PORTAL_PREFIX = "/portal/"
+KIOSK_PREFIX = "/kiosk/"
+# Routes with their own token: `Authorization` is ignored there and they are never journaled.
+OWN_TOKEN_PREFIXES = (PORTAL_PREFIX, KIOSK_PREFIX)
 
 _ME: frozenset[Rule] = frozenset({("GET", "/auth/me")})
 
@@ -55,6 +65,7 @@ AGENT_PERMISSIONS: dict[str, frozenset[Rule]] = {
         ("GET", "/candidates/{candidate_id}/messages"),
         ("POST", "/missions"),
         ("POST", "/missions/{mission_id}/proposals"),  # -> approval
+        ("POST", "/robot/commands"),  # greet/guide/idle direct; announce -> approval; 20/h
     },
     # Searches and scores candidates (score + explanation, shortlists; recommends rejections).
     "recruiter": _ME
