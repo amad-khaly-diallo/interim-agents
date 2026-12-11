@@ -73,7 +73,8 @@
   base principale (créneaux du 02 au 15/12), tests navigateur. Bruit non bloquant : OpenClaw « transcript cold storage failed ».
 - 2026-12-11 : reseed fait (entretien n°1 aujourd'hui). Borne vue dans le navigateur : greet par entretien du jour affiché.
   Corrigé : après un seed, les ids de `robot_commands` repartent à 1 et une borne ouverte les ignorait → recharger la borne.
-  **Voix KO** : le navigateur utilisé est Brave (0 voix, `synthesis-failed`) alors que `spd-say` marche.
+  Voix : KO dans Brave (0 voix, `synthesis-failed`), OK dans **Firefox** (commande n°2 `done` en 5 s).
+  → Jour J : borne dans Firefox, dashboard où on veut ; une seule borne ouverte.
 
 ## En cours
 - (rien)
