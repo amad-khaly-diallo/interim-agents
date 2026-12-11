@@ -67,6 +67,11 @@
   API fr-FR, file une commande à la fois), page dashboard « Borne ». Relu deux fois par security-reviewer. 970 tests backend,
   176 MCP, 113 frontend. **Pas encore vu dans un vrai navigateur** (ports 5432/8000 pris par un autre projet).
 
+- 2026-12-11 : `/demo-check` partiel. OK : pile Docker (6 services, migrations à jour), API, n8n (« CV reçu » actif),
+  MCP, Telegram (`@agent_interim_bot` en écoute), 971 + 176 + 113 tests, aucun secret, ports en 127.0.0.1, CV piégé
+  signalé. Corrigé : le seed place un entretien aujourd'hui (la borne n'avait rien à saluer). À faire : reseed de la
+  base principale (créneaux du 02 au 15/12), tests navigateur. Bruit non bloquant : OpenClaw « transcript cold storage failed ».
+
 ## En cours
 - (rien)
 
