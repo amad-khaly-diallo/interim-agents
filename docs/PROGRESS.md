@@ -75,6 +75,9 @@
   Corrigé : après un seed, les ids de `robot_commands` repartent à 1 et une borne ouverte les ignorait → recharger la borne.
   Voix : KO dans Brave (0 voix, `synthesis-failed`), OK dans **Firefox** (commande n°2 `done` en 5 s).
   → Jour J : borne dans Firefox, dashboard où on veut ; une seule borne ouverte.
+- 2026-12-11 : parcours portail vérifié dans le navigateur : candidature fictive n°27 (cariste) → n8n → Recruteur 100/100
+  avec explication (3 lectures + 1 PATCH au journal) → invitation par un humain → réservation au portail (entretien n°4,
+  14/12 10:00, `booked_via=portal`, invitation consommée). Reste : Telegram « 2 infirmiers demain », plan B (vidéo).
 
 ## En cours
 - (rien)
