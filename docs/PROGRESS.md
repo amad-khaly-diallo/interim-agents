@@ -88,7 +88,9 @@
 
 ## Prochaines étapes
 Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à 15h10 (2 infirmiers dispo).
-1. **Telegram** à rejouer : « Il me faut 2 infirmiers demain pour le Centre hospitalier des Quatre Vents » → attendu :
+1. **Telegram** (11/12, 15h15, après reseed) : mission n°16 créée, mais pas de délégation visible ni de proposition après
+   5 min ; un `POST /interviews` 422 du scheduler à 15:12 sans origine connue. À diagnostiquer (`openclaw sessions tail`).
+   Approvals seed n°1 et n°2 validées par l'utilisateur. Message à rejouer : « Il me faut 2 infirmiers demain pour le Centre hospitalier des Quatre Vents » → attendu :
    mission créée + proposition de 2 candidats (n°9, n°20) en attente dans `/approvals`. Puis valider la proposition.
 2. **CV reçu → Telegram** : confirmer que le bot envoie bien la note au recruteur.
 3. **CV piégé** : choisir comment le déclencher en direct (dépôt portail ou demande Telegram), vérifier qu'il est
