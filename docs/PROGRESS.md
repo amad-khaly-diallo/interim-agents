@@ -71,8 +71,12 @@
 - (rien)
 
 ## Prochaines étapes
-1. Borne : `KIOSK_TOKEN` dans `.env` (utilisateur), test réel dans Chrome (voix, plein écran), scénario Telegram
-   « la personne de l'entretien de 14 h est arrivée » → greet.
+1. **MVP aujourd'hui (11/12)** — tests dans le navigateur (Chrome) puis scénario complet (`/demo-check`) :
+   `KIOSK_TOKEN` est dans `.env` et les conteneurs `reservation-db`/`reservation-api` (autre projet) sont arrêtés.
+   a) borne : `/kiosk#<KIOSK_TOKEN>` + page « Borne » du dashboard (greet par prénom et par entretien du jour, guide,
+      announce → validation, voix fr-FR, plein écran) ;
+   b) scénario : demande Telegram → évaluation → validation dashboard → n8n « CV reçu » → borne salue l'entretien du jour.
+   Corriger ce qui casse. Le reste (2 à 5) est après le MVP.
 2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
 3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`).
 4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
