@@ -108,3 +108,9 @@ Le hook répond « lancé », pas « fait ». n8n relit la candidature, puis env
 ## 2026-12-03 · Un agent ne remplace jamais une note existante (409)
 Pourquoi : l'évaluation est désormais déclenchée par un formulaire public ; un CV piégé ne doit pas réécrire la note des autres.
 Un humain efface la note avant une réévaluation. Reste possible : noter une candidature qui n'a pas encore de note.
+
+## 2026-12-11 · Borne d'accueil : jeton d'appareil, commandes fermées, prénom côté serveur
+Pourquoi : la borne est un écran public. Jeton `X-Kiosk-Token` dédié (modèle du portail), flux SSE séparé qui ne voit que
+ses commandes. Le texte prononcé est composé par l'API ; un agent salue par `interview_id`, jamais par un prénom (il ne
+le connaît pas : données pseudonymisées) ; texte libre (`announce`) d'un agent = validation humaine.
+Pas de rejeu `Last-Event-ID` : relecture de `GET /kiosk/commands` (source de vérité), pour ne jamais saluer deux fois.

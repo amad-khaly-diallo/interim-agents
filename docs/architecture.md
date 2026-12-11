@@ -48,7 +48,7 @@ Agent → **outil MCP** → **API** → base. L'API :
 | `interviews` | id, application_id, slot_id, status, booked_via (`portal` / `agent`) |
 | `agent_actions` | id, agent, tool, input_json, output_json, status, duration_ms, tokens, created_at |
 | `approvals` | id, agent, action_type, payload_json, status (`pending` / `approved` / `rejected`), decided_by, decided_at |
-| `robot_commands` | id, command (`greet` / `announce` / `guide`), payload_json, status, created_at |
+| `robot_commands` | id, command (`greet` / `guide` / `announce` / `idle`), payload_json, text (composé par l'API), status (`pending` / `done` / `failed` / `expired` après 10 min), created_by, created_at, completed_at, approval_id. `greet` : par `interview_id` (entretien du jour à Paris, non annulé ; prénom lu en base, jamais stocké dans payload_json) — seul mode autorisé aux agents ; par `name` (2 mots, 25 car. max) réservé aux humains. **Conservation 24 h** : au-delà, les commandes terminées perdent payload_json (`{}`) et text (`[effacé]`), et les lignes `agent_actions` de l'outil `robot_command` leur contenu |
 
 Statuts candidat : `new → screened → shortlisted → interview → placed / rejected`.
 
@@ -71,12 +71,13 @@ pseudonymisés (ni nom, ni email, ni téléphone : « Candidat #id »).
 | `book_interview(application_id, slot_id)` | POST /interviews → 202 | Planificateur | **oui → approval** | fait |
 | `send_candidate_message(candidate_id, text)` | POST /candidates/{id}/messages → 202 | Suivi | **oui → approval** | fait |
 | `propose_candidates_to_client(mission_id, candidate_ids)` | POST /missions/{id}/proposals → 202 | Orchestrateur | **oui → approval** | fait |
-| `robot_command(command, payload)` | (route robot à créer) | Orchestrateur | non | à faire |
+| `list_today_interviews()` | GET /slots?from&to (jour, Paris) + GET /interviews?status=scheduled + GET /applications/{id} | Orchestrateur | non (aucune identité renvoyée) | fait |
+| `robot_command(command, interview_id?, destination?, text?)` | POST /robot/commands (201, announce → 202 ; greet par `name` → 403 pour un agent) | Orchestrateur | **announce seulement → approval** (greet/guide/idle directs, 20/h) | fait |
 
 ## Agents
 | Agent | Rôle | Outils MCP | LLM |
 |---|---|---|---|
-| Orchestrateur | Comprend la demande, découpe, délègue, synthétise | lecture + `list_clients`, `create_mission`, `propose_candidates_to_client`, `robot_command` | puissant |
+| Orchestrateur | Comprend la demande, découpe, délègue, synthétise | lecture + `list_clients`, `create_mission`, `propose_candidates_to_client`, `robot_command`, `list_today_interviews` | puissant |
 | Recruteur | Cherche et note les candidats, explique le score | `search_candidates`, `get_candidate`, `score_application`, `list_open_missions` | puissant (Ollama possible en local pour les CV) |
 | Planificateur | Trouve et réserve des créneaux | `list_free_slots`, `book_interview` | léger |
 | Suivi | Relances, dossiers, messages | `get_candidate`, `send_candidate_message` | léger |

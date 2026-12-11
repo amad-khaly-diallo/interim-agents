@@ -60,14 +60,23 @@
 - 2026-12-03 : « CV reçu » installé sur la pile principale et validé en réel (candidature fictive n°30, 65/100, message Telegram
   reçu par l'utilisateur). Compte propriétaire n8n à créer par l'utilisateur (http://localhost:5678) si pas encore fait.
 
+- 2026-12-11 : **borne d'accueil `/kiosk`** (niveau 1 du robot). API : `robot_commands` (`greet`/`guide`/`announce`/`idle`, texte
+  composé par l'API, expiration 10 min, purge RGPD 24 h y compris `agent_actions`), accès borne par `X-Kiosk-Token` (flux SSE filtré,
+  2 flux max, fermé après 1 h). Agent : greet par `interview_id` seulement (le prénom ne quitte jamais l'API), `announce` → approval,
+  20 commandes/h. MCP : `robot_command`, `list_today_interviews` (orchestrateur). Front : borne plein écran (visage SVG, Web Speech
+  API fr-FR, file une commande à la fois), page dashboard « Borne ». Relu deux fois par security-reviewer. 970 tests backend,
+  176 MCP, 113 frontend. **Pas encore vu dans un vrai navigateur** (ports 5432/8000 pris par un autre projet).
+
 ## En cours
 - (rien)
 
 ## Prochaines étapes
-1. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
-2. Frontend : service Docker/Caddy (en-tête `frame-ancestors`), borne `/kiosk`.
-3. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
-4. Multi-agents, deux LLM, robot (+ outil `robot_command`), déploiement VPS (uvicorn `--proxy-headers`,
+1. Borne : `KIOSK_TOKEN` dans `.env` (utilisateur), test réel dans Chrome (voix, plein écran), scénario Telegram
+   « la personne de l'entretien de 14 h est arrivée » → greet.
+2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
+3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`).
+4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
+5. Multi-agents, deux LLM, robot niveau 2 (ROS2), déploiement VPS (uvicorn `--proxy-headers`,
    `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens
@@ -90,6 +99,10 @@
 - Démarrage en production avec config refusée : la trace peut afficher l'URL de la base.
 - Les sous-agents qui écrivent `\uXXXX` obtiennent parfois le caractère littéral : un test
   (`test_source_contains_no_literal_invisible_characters`) protège le backend.
+
+- Borne : purge 24 h seulement au démarrage et aux lectures ; texte des approvals `robot_announce` non purgé ; l'effacement
+  RGPD d'un candidat ne nettoie pas `robot_commands` (≤ 24 h). Le prénom prononcé vient du portail (1 mot latin filtré).
+  Détenteur du jeton = peut marquer `done` (mode kiosque verrouillé, rotation du jeton).
 
 ## Questions ouvertes
 - Budget API (fournisseur choisi : Claude) ; second LLM pour la démo « deux LLM ».
