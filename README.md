@@ -7,6 +7,14 @@ et un robot d'accueil.
 
 > Données 100 % fictives. Projet de démonstration.
 
+## Le projet en vidéo (1 min 12)
+
+[![Aperçu : le candidat postule, l'agent Recruteur note et explique](docs/media/demo-preview.gif)](docs/media/interim-agents-demo.mp4)
+
+**[▶ Voir la vidéo complète](docs/media/interim-agents-demo.mp4)** : architecture, candidature notée par l'IA,
+journal des actions, validation humaine, demande client sur Telegram, CV piégé neutralisé.
+Mise en scène animée du fonctionnement (données fictives), pas un enregistrement d'écran.
+
 ## Architecture
 Voir [docs/architecture.md](docs/architecture.md).
 

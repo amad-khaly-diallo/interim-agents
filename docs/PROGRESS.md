@@ -98,8 +98,9 @@ Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à
 4. **Script de démo** final (5 min, sans borne) + schéma d'architecture (`docs/schema-projet-*.png`, à commiter ou non).
 5. ~~Vidéo~~ faite le 11/12 : `video/` (Remotion, motion design sans voix, 1 min 12), MP4 dans `~/Videos/interim-agents-demo.mp4`.
    Scène Telegram et ligne 403 = mise en scène. Reste : captures d'écran.
-6. **GitHub** : aucun remote. Relecture security-reviewer, README, puis création du dépôt et push (validation utilisateur).
-7. 17/12 : reseed + `/demo-check` (créneaux et disponibilités sont relatifs à la date du seed).
+6. **Vidéo dans le README** (GIF d'aperçu + MP4 dans `docs/media/`). Mise en ligne (VPS) abandonnée : coût.
+7. **GitHub** : aucun remote. Relecture security-reviewer, README, puis création du dépôt et push (validation utilisateur).
+8. 17/12 : reseed + `/demo-check` (créneaux et disponibilités sont relatifs à la date du seed).
 Après l'entretien : relances en double, front Docker/Caddy, n8n → client, deux LLM, VPS.
 
 ## Points en suspens
