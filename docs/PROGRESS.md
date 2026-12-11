@@ -87,17 +87,17 @@
 - (rien)
 
 ## Prochaines étapes
-1. **MVP aujourd'hui (11/12)** — tests dans le navigateur (Chrome) puis scénario complet (`/demo-check`) :
-   `KIOSK_TOKEN` est dans `.env` et les conteneurs `reservation-db`/`reservation-api` (autre projet) sont arrêtés.
-   a) borne : `/kiosk#<KIOSK_TOKEN>` + page « Borne » du dashboard (greet par prénom et par entretien du jour, guide,
-      announce → validation, voix fr-FR, plein écran) ;
-   b) scénario : demande Telegram → évaluation → validation dashboard → n8n « CV reçu » → borne salue l'entretien du jour.
-   Corriger ce qui casse. Le reste (2 à 5) est après le MVP.
-2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
-3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`).
-4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
-5. Multi-agents, deux LLM, déploiement VPS (uvicorn `--proxy-headers`,
-   `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
+Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à 15h10 (2 infirmiers dispo).
+1. **Telegram** à rejouer : « Il me faut 2 infirmiers demain pour le Centre hospitalier des Quatre Vents » → attendu :
+   mission créée + proposition de 2 candidats (n°9, n°20) en attente dans `/approvals`. Puis valider la proposition.
+2. **CV reçu → Telegram** : confirmer que le bot envoie bien la note au recruteur.
+3. **CV piégé** : choisir comment le déclencher en direct (dépôt portail ou demande Telegram), vérifier qu'il est
+   signalé et que la note reste cohérente (87/100 vu avant le reseed, 15 le 03/12) ; montrer tokens/coût dans `/agents`.
+4. **Script de démo** final (5 min, sans borne) + schéma d'architecture (`docs/schema-projet-*.png`, à commiter ou non).
+5. **Vidéo** (plan B) + captures, enregistrées après une répétition complète qui passe.
+6. **GitHub** : aucun remote. Relecture security-reviewer, README, puis création du dépôt et push (validation utilisateur).
+7. 17/12 : reseed + `/demo-check` (créneaux et disponibilités sont relatifs à la date du seed).
+Après l'entretien : relances en double, front Docker/Caddy, n8n → client, deux LLM, VPS.
 
 ## Points en suspens
 - Portail, AVANT mise en ligne : `FORWARDED_ALLOW_IPS` = IP de Caddy (jamais `*`), HTTPS, `frame-ancestors`, notice RGPD
