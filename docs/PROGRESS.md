@@ -95,7 +95,7 @@ Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à
 2. **CV reçu → Telegram** : confirmer que le bot envoie bien la note au recruteur.
 3. **CV piégé** : choisir comment le déclencher en direct (dépôt portail ou demande Telegram), vérifier qu'il est
    signalé et que la note reste cohérente (87/100 vu avant le reseed, 15 le 03/12) ; montrer tokens/coût dans `/agents`.
-4. **Script de démo** final (5 min, sans borne) + schéma d'architecture (`docs/schema-projet-*.png`, à commiter ou non).
+4. **Script de démo** final (5 min, sans borne). Schémas : dans le README (`docs/media/schema-*.png`).
 5. ~~Vidéo~~ faite le 11/12 : `video/` (Remotion, motion design sans voix, 1 min 12), MP4 dans `~/Videos/interim-agents-demo.mp4`.
    Scène Telegram et ligne 403 = mise en scène. Reste : captures d'écran.
 6. **Vidéo dans le README** (GIF d'aperçu + MP4 dans `docs/media/`). Mise en ligne (VPS) abandonnée : coût.

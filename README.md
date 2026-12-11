@@ -15,8 +15,19 @@ et un robot d'accueil.
 journal des actions, validation humaine, demande client sur Telegram, CV piégé neutralisé.
 Mise en scène animée du fonctionnement (données fictives), pas un enregistrement d'écran.
 
+## Le projet en 3 schémas
+
+### 1. Qui fait quoi ?
+![Vue d'ensemble : candidat, recruteur, portail, tableau de bord, application, n8n, serveur MCP et équipe d'agents OpenClaw](docs/media/schema-qui-fait-quoi.png)
+
+### 2. Le parcours d'une candidature
+![Les 8 étapes d'une candidature, du dépôt sur le portail jusqu'à la proposition au client, avec les validations humaines](docs/media/schema-parcours-candidature.png)
+
+### 3. Les garde-fous
+![Pourquoi on peut faire confiance aux IA : validation humaine, journal, moindre privilège, anti-injection, accès à la base via l'API, vie privée](docs/media/schema-garde-fous.png)
+
 ## Architecture
-Voir [docs/architecture.md](docs/architecture.md).
+Détail technique (modèle de données, outils MCP, agents) : [docs/architecture.md](docs/architecture.md).
 
 ## Prérequis
 - Docker et Docker Compose
