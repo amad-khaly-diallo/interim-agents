@@ -69,3 +69,50 @@
     transition: none !important;
   }
 }
+
+/* Reception kiosk (src/kiosk/RobotFace.tsx). Stopped by the reduced-motion rule above. */
+@layer components {
+  .kiosk-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: kiosk-blink 5.5s ease-in-out infinite;
+  }
+  .kiosk-wave {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: kiosk-wave 0.9s ease-in-out infinite;
+  }
+  .kiosk-wave:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+  .kiosk-wave:nth-child(3) {
+    animation-delay: 0.24s;
+  }
+  .kiosk-wave:nth-child(4) {
+    animation-delay: 0.36s;
+  }
+  .kiosk-wave:nth-child(5) {
+    animation-delay: 0.48s;
+  }
+}
+
+@keyframes kiosk-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes kiosk-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}

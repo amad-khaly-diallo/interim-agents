@@ -41,6 +41,7 @@ const LINKS = [
   { to: "/agents", label: "Agents" },
   { to: "/candidates", label: "Candidats" },
   { to: "/missions", label: "Missions" },
+  { to: "/robot", label: "Borne" },
 ];
 
 export function AppLayout() {

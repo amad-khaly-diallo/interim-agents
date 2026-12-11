@@ -6,6 +6,7 @@ import { App } from "../App";
 // Loaded now: the lazy routes of App then resolve at once, whatever the speed of the machine.
 import "../DashboardApp";
 import "../portal/PortalApp";
+import "../kiosk/KioskApp";
 import type { AgentAction, Application, Approval, Candidate } from "../api/queries";
 import { createQueryClient } from "../query-client";
 
@@ -18,8 +19,8 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
 type Handler = (request: Request, url: URL) => Response | Promise<Response>;
 
 /**
- * Replaces the network. Keys are "METHOD /path"; an unknown list is empty, and the event stream
- * stays open and silent unless a test handles it.
+ * Replaces the network. Keys are "METHOD /path"; an unknown list is empty, and the event streams
+ * (dashboard, kiosk) stay open and silent unless a test handles them.
  */
 export function mockApi(handlers: Record<string, Handler> = {}): Request[] {
   const requests: Request[] = [];
@@ -30,7 +31,7 @@ export function mockApi(handlers: Record<string, Handler> = {}): Request[] {
     const url = new URL(request.url);
     const handler = handlers[`${request.method} ${url.pathname}`];
     if (handler) return handler(request, url);
-    if (url.pathname === "/events/stream") {
+    if (url.pathname === "/events/stream" || url.pathname === "/kiosk/stream") {
       return new Response(new ReadableStream(), { status: 200 });
     }
     return /\/\d+$/.test(url.pathname) ? json({ detail: "Not found" }, 404) : json([]);

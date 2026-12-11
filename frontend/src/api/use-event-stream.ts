@@ -18,6 +18,7 @@ const INVALIDATIONS: Record<string, readonly Resource[]> = {
   slots: ["slots"],
   approvals: ["approvals"],
   agent_actions: ["agent-actions"],
+  robot_commands: ["robot-commands"],
 };
 
 export function resourcesFor(eventType: string): readonly Resource[] {

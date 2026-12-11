@@ -1,11 +1,13 @@
 /**
  * HTTP client of the dashboard. Paths, parameters and responses are typed from the API's OpenAPI
- * document (`npm run gen:api`). The portal routes are left out on purpose: see portal-client.ts.
+ * document (`npm run gen:api`). The portal and kiosk routes are left out on purpose: see
+ * portal-client.ts and kiosk-client.ts.
  */
 import createClient, { type Middleware } from "openapi-fetch";
 import { session } from "../auth/session";
 import { ApiError } from "./errors";
 import { networkError, TRANSPORT } from "./http";
+import type { KioskPath } from "./kiosk-client";
 import type { PortalPath } from "./portal-client";
 import type { paths } from "./schema";
 
@@ -33,5 +35,5 @@ const authAndErrors: Middleware = {
   onError: networkError,
 };
 
-export const api = createClient<Omit<paths, PortalPath>>(TRANSPORT);
+export const api = createClient<Omit<paths, PortalPath | KioskPath>>(TRANSPORT);
 api.use(authAndErrors);

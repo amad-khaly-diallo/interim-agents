@@ -40,10 +40,18 @@ const day = new Intl.DateTimeFormat("fr-FR", {
   year: "numeric",
 });
 const integer = new Intl.NumberFormat("fr-FR");
+const isoDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: PARIS,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
 export const formatLongDateTime = (iso: string) => longDateTime.format(new Date(iso));
 export const formatWeekday = (iso: string) => weekday.format(new Date(iso));
+/** Calendar day in Paris, "2026-12-11": compares two instants as "the same day". */
+export const parisDay = (instant: string | number) => isoDay.format(new Date(instant));
 export const formatTime = (iso: string) => time.format(new Date(iso));
 export const formatTimeWithSeconds = (iso: string) => timeWithSeconds.format(new Date(iso));
 export const formatInteger = (value: number) => integer.format(value);

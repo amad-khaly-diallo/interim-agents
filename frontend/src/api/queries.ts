@@ -17,6 +17,14 @@ export type Approval = Schemas["ApprovalRead"];
 export type AgentAction = Schemas["AgentActionRead"];
 export type ApprovalStatus = Schemas["ApprovalStatus"];
 export type AgentActionStatus = Schemas["AgentActionStatus"];
+export type RobotCommand = Schemas["RobotCommandRead"];
+export type Interview = Schemas["InterviewRead"];
+export type Slot = Schemas["SlotRead"];
+export type RobotCommandInput =
+  | Schemas["GreetCommand"]
+  | Schemas["GuideCommand"]
+  | Schemas["AnnounceCommand"]
+  | Schemas["IdleCommand"];
 
 /** First element of every query key: what the event stream invalidates. */
 export type Resource =
@@ -27,7 +35,8 @@ export type Resource =
   | "interviews"
   | "slots"
   | "approvals"
-  | "agent-actions";
+  | "agent-actions"
+  | "robot-commands";
 
 const key = (resource: Resource, ...rest: unknown[]) => [resource, ...rest] as const;
 
@@ -139,6 +148,20 @@ export function useScheduledInterviews() {
   });
 }
 
+/** Slots from 24 h before to 24 h after `around`: enough to cover "today" in any time zone. */
+export function useSlotsAround(around: number) {
+  const day = 24 * 60 * 60 * 1000;
+  const from = new Date(around - day).toISOString();
+  const to = new Date(around + day).toISOString();
+  return useQuery({
+    queryKey: key("slots", "window", from),
+    queryFn: ({ signal }) =>
+      fetchCollection((page) =>
+        unwrap(api.GET("/slots", { params: { query: { ...page, from, to } }, signal })),
+      ),
+  });
+}
+
 export function useSlot(id: number) {
   return useQuery({
     queryKey: key("slots", "detail", id),
@@ -242,4 +265,29 @@ export function useAgentActions(filter: { agent?: string; status?: AgentActionSt
       unwrap(api.GET("/agent-actions", { params: { query: { ...page, ...filter } }, signal })),
     ),
   );
+}
+
+// --- reception kiosk ----------------------------------------------------------------------
+
+export const ROBOT_COMMANDS_SHOWN = 30;
+
+/** Most recent first (sorted by the API). Refreshed by `robot_commands.*` events. */
+export function useRobotCommands() {
+  return useQuery({
+    queryKey: key("robot-commands", "recent"),
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET("/robot/commands", { params: { query: { limit: ROBOT_COMMANDS_SHOWN } }, signal }),
+      ),
+  });
+}
+
+/** Humans only: the command is created at once (an agent's announcement waits for approval). */
+export function useSendRobotCommand() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RobotCommandInput) => unwrap(api.POST("/robot/commands", { body })),
+    // Also after a failure: the answer may have been lost after the command was created.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["robot-commands"] }),
+  });
 }

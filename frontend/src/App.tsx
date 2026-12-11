@@ -14,12 +14,15 @@ function LoadFailed() {
 }
 const failed = () => ({ default: LoadFailed });
 
-// Two separate bundles: a candidate never downloads the dashboard, and the reverse.
+// Three separate bundles: a candidate or the kiosk never downloads the dashboard, and the reverse.
 const DashboardApp = lazy(() =>
   import("./DashboardApp").then((module) => ({ default: module.DashboardApp })).catch(failed),
 );
 const PortalApp = lazy(() =>
   import("./portal/PortalApp").then((module) => ({ default: module.PortalApp })).catch(failed),
+);
+const KioskApp = lazy(() =>
+  import("./kiosk/KioskApp").then((module) => ({ default: module.KioskApp })).catch(failed),
 );
 
 export function App() {
@@ -27,6 +30,7 @@ export function App() {
     <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/portal/*" element={<PortalApp />} />
+        <Route path="/kiosk" element={<KioskApp />} />
         <Route path="/*" element={<DashboardApp />} />
       </Routes>
     </Suspense>

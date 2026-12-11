@@ -4,6 +4,7 @@ import {
   APPLICATION_STATUSES,
   APPROVAL_STATUSES,
   MISSION_STATUSES,
+  ROBOT_COMMAND_STATUSES,
 } from "../lib/labels";
 
 /** A status is always a shape plus a word; colour only reinforces it. */
@@ -78,6 +79,13 @@ const MISSION_SHAPES: Record<Schemas["MissionStatus"], Shape> = {
   closed: "refused",
 };
 
+const ROBOT_COMMAND_SHAPES: Record<Schemas["RobotCommandStatus"], Shape> = {
+  pending: "waiting",
+  done: "done",
+  failed: "failed",
+  expired: "refused",
+};
+
 export const ApprovalStatusTag = ({ status }: { status: Schemas["ApprovalStatus"] }) => (
   <Tag shape={APPROVAL_SHAPES[status]} label={APPROVAL_STATUSES[status]} />
 );
@@ -89,4 +97,7 @@ export const ApplicationStatusTag = ({ status }: { status: Schemas["ApplicationS
 );
 export const MissionStatusTag = ({ status }: { status: Schemas["MissionStatus"] }) => (
   <Tag shape={MISSION_SHAPES[status]} label={MISSION_STATUSES[status]} />
+);
+export const RobotCommandStatusTag = ({ status }: { status: Schemas["RobotCommandStatus"] }) => (
+  <Tag shape={ROBOT_COMMAND_SHAPES[status]} label={ROBOT_COMMAND_STATUSES[status]} />
 );

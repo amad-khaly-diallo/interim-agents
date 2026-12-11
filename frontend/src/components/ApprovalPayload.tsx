@@ -143,6 +143,7 @@ export function ApprovalPayload({ approval }: { approval: Approval }) {
   const candidateIds = readIds(payload, "candidate_ids");
   const text = readText(payload, "text");
   const isMessage = approval.action_type === "send_candidate_message";
+  const isAnnounce = approval.action_type === "robot_announce";
 
   return (
     <div className="space-y-3">
@@ -173,6 +174,24 @@ export function ApprovalPayload({ approval }: { approval: Approval }) {
               <span className="text-muted">Texte non disponible</span>
             ) : (
               <PlainText text={text} className="border-l-4 border-accent bg-paper px-4 py-3" />
+            )}
+          </Row>
+        )}
+        {isAnnounce && (
+          <Row label="Texte à prononcer">
+            {text === null ? (
+              <span className="text-muted">Texte non disponible</span>
+            ) : (
+              <>
+                <PlainText
+                  text={text}
+                  className="border-l-4 border-accent bg-paper px-4 py-3 text-lg font-semibold"
+                />
+                <p className="mt-1 text-sm text-muted">
+                  Lu à voix haute dans le hall d'accueil, tel quel ({text.length} caractères).
+                  Relisez-le entièrement avant de valider.
+                </p>
+              </>
             )}
           </Row>
         )}

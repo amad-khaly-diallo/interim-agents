@@ -271,7 +271,8 @@ export interface paths {
      * @description Status changes follow a transition table (409 otherwise); a score needs an explanation.
      *
      *     `accepted` (from `interview` only) and `rejected`: applied for a human; for an agent,
-     *     202 + pending approval. Agents may otherwise only set `shortlisted` (403).
+     *     202 + pending approval. Agents may otherwise only set `shortlisted` (403), and never replace
+     *     an existing score (409).
      */
     patch: operations["update_application_applications__application_id__patch"];
     trace?: never;
@@ -621,6 +622,95 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/robot/commands": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Robot Commands
+     * @description Humans only. Most recent first; stale pending commands are expired first.
+     */
+    get: operations["list_robot_commands_robot_commands_get"];
+    put?: never;
+    /**
+     * Create Robot Command
+     * @description Human: created directly. Agent (orchestrator only): `greet` (by `interview_id` only,
+     *     403 with `name`) / `guide` / `idle` created directly, `announce` -> 202 + pending
+     *     `robot_announce` approval. 20 per agent per hour.
+     *
+     *     `greet.interview_id`: 404 if unknown, 422 if cancelled or not scheduled today (Paris).
+     */
+    post: operations["create_robot_command_robot_commands_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/kiosk/commands": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Pending Commands
+     * @description Pending commands, oldest first (20 at most). Older than 10 minutes -> `expired`.
+     */
+    get: operations["list_pending_commands_kiosk_commands_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/kiosk/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Stream Commands
+     * @description SSE of new commands. At most 2 kiosk streams at once (503 beyond). No replay.
+     *     Closed after 1 h with a `stream.reconnect` event.
+     */
+    get: operations["stream_commands_kiosk_stream_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/kiosk/commands/{command_id}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Report Status
+     * @description `pending` -> `done` | `failed` only (409 otherwise, e.g. already done or expired).
+     */
+    post: operations["report_status_kiosk_commands__command_id__status_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -666,6 +756,20 @@ export interface components {
      * @enum {string}
      */
     AgentActionStatus: "ok" | "error" | "pending_approval";
+    /** AnnounceCommand */
+    AnnounceCommand: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      command: "announce";
+      payload: components["schemas"]["AnnouncePayload"];
+    };
+    /** AnnouncePayload */
+    AnnouncePayload: {
+      /** Text */
+      text: string;
+    };
     /** ApplicationCreate */
     ApplicationCreate: {
       /** Candidate Id */
@@ -737,7 +841,8 @@ export interface components {
       | "send_candidate_message"
       | "propose_candidates_to_client"
       | "accept_application"
-      | "reject_application";
+      | "reject_application"
+      | "robot_announce";
     /**
      * ApprovalDecision
      * @description Body of `POST /approvals/{id}/approve|reject` (optional).
@@ -970,6 +1075,38 @@ export interface components {
       /** Contact Name */
       contact_name?: string | null;
     };
+    /** GreetCommand */
+    GreetCommand: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      command: "greet";
+      payload: components["schemas"]["GreetPayload"];
+    };
+    /**
+     * GreetPayload
+     * @description Exactly one of `interview_id` (agents and humans) or `name` (humans only).
+     */
+    GreetPayload: {
+      /** Interview Id */
+      interview_id?: number | null;
+      /** Name */
+      name?: string | null;
+    };
+    /** GuideCommand */
+    GuideCommand: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      command: "guide";
+      payload: components["schemas"]["GuidePayload"];
+    };
+    /** GuidePayload */
+    GuidePayload: {
+      destination: components["schemas"]["RobotDestination"];
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -980,6 +1117,20 @@ export interface components {
       /** Status */
       status: string;
     };
+    /** IdleCommand */
+    IdleCommand: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      command: "idle";
+      payload?: components["schemas"]["IdlePayload"] | null;
+    };
+    /**
+     * IdlePayload
+     * @description No field: `{}` or no payload at all.
+     */
+    IdlePayload: Record<string, never>;
     /** InterviewCreate */
     InterviewCreate: {
       /** Application Id */
@@ -1016,6 +1167,39 @@ export interface components {
     /** InterviewUpdate */
     InterviewUpdate: {
       status?: components["schemas"]["InterviewStatus"] | null;
+    };
+    /**
+     * KioskCommandRead
+     * @description Kiosk view: what to say / where to go. Never `created_by` nor the raw payload.
+     */
+    KioskCommandRead: {
+      /** Id */
+      id: number;
+      command: components["schemas"]["RobotCommandType"];
+      /** Text */
+      text: string;
+      destination?: components["schemas"]["RobotDestination"] | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** KioskStatusRead */
+    KioskStatusRead: {
+      /** Id */
+      id: number;
+      status: components["schemas"]["RobotCommandStatus"];
+      /** Completed At */
+      completed_at: string | null;
+    };
+    /** KioskStatusUpdate */
+    KioskStatusUpdate: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "done" | "failed";
     };
     /** LoginRequest */
     LoginRequest: {
@@ -1284,6 +1468,54 @@ export interface components {
       /** Status */
       status?: string | null;
     };
+    /**
+     * RobotCommandRead
+     * @description Dashboard view. `payload_json` and `text` are plain text, never HTML.
+     */
+    RobotCommandRead: {
+      /** Id */
+      id: number;
+      command: components["schemas"]["RobotCommandType"];
+      /** Payload Json */
+      payload_json: {
+        [key: string]: unknown;
+      };
+      /** Text */
+      text: string;
+      status: components["schemas"]["RobotCommandStatus"];
+      /** Created By */
+      created_by: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Completed At */
+      completed_at: string | null;
+      /** Approval Id */
+      approval_id: number | null;
+    };
+    /**
+     * RobotCommandStatus
+     * @enum {string}
+     */
+    RobotCommandStatus: "pending" | "done" | "failed" | "expired";
+    /**
+     * RobotCommandType
+     * @enum {string}
+     */
+    RobotCommandType: "greet" | "announce" | "guide" | "idle";
+    /**
+     * RobotDestination
+     * @description Fixed places of the agency (French labels in `robot_commands.DESTINATION_LABELS`).
+     * @enum {string}
+     */
+    RobotDestination:
+      | "accueil"
+      | "salle_attente"
+      | "salle_entretien_1"
+      | "salle_entretien_2"
+      | "bureau_recrutement";
     /**
      * Sector
      * @description Business sectors of the agency (shared by clients and missions).
@@ -3009,6 +3241,189 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PortalInterviewRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_robot_commands_robot_commands_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+        status?: components["schemas"]["RobotCommandStatus"] | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RobotCommandRead"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_robot_command_robot_commands_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json":
+          | components["schemas"]["GreetCommand"]
+          | components["schemas"]["GuideCommand"]
+          | components["schemas"]["AnnounceCommand"]
+          | components["schemas"]["IdleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RobotCommandRead"];
+        };
+      };
+      /** @description Agent caller: nothing executed, a human approval is pending */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApprovalPending"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Agent: hourly quota reached */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_pending_commands_kiosk_commands_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "x-kiosk-token"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KioskCommandRead"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  stream_commands_kiosk_stream_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "x-kiosk-token"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  report_status_kiosk_commands__command_id__status_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "x-kiosk-token"?: string | null;
+      };
+      path: {
+        command_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KioskStatusUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KioskStatusRead"];
         };
       };
       /** @description Validation Error */

@@ -7,6 +7,7 @@ import { CandidatesPage } from "./pages/CandidatesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MissionsPage } from "./pages/MissionsPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { RobotPage } from "./pages/RobotPage";
 
 export function DashboardApp() {
   return (
@@ -19,6 +20,7 @@ export function DashboardApp() {
           <Route path="agents" element={<AgentsPage />} />
           <Route path="candidates/:candidateId?" element={<CandidatesPage />} />
           <Route path="missions/:missionId?" element={<MissionsPage />} />
+          <Route path="robot" element={<RobotPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

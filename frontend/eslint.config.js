@@ -49,8 +49,28 @@ export default defineConfig([
         {
           patterns: [
             {
-              regex: "(/auth/|/client$|/queries$|/use-event-stream$|/event-stream$|/pages/)",
-              message: "Le portail public n'utilise ni la session ni le client du dashboard.",
+              regex:
+                "(/auth/|/client$|/queries$|/use-event-stream$|/event-stream$|/pages/|/kiosk/|/kiosk-)",
+              message:
+                "Le portail public n'utilise ni la session ni le client du dashboard ou de la borne.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/kiosk/**", "src/api/kiosk-*"],
+    ignores: ["**/*.test.*"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex:
+                "(/auth/|/client$|/queries$|/use-event-stream$|/event-stream$|/pages/|/components/|/portal/|/portal-)",
+              message: "La borne n'utilise ni la session ni le client du dashboard ou du portail.",
             },
           ],
         },
@@ -59,16 +79,17 @@ export default defineConfig([
   },
   {
     files: ["src/pages/**", "src/components/**", "src/auth/**", "src/api/**"],
-    ignores: ["**/*.test.*", "src/api/portal-*"],
+    ignores: ["**/*.test.*", "src/api/portal-*", "src/api/kiosk-*"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
         {
           patterns: [
             {
-              regex: "(/portal/|/portal-(client|queries)$)",
+              regex: "(/portal/|/portal-(client|queries)$|/kiosk/|/kiosk-(client|stream)$)",
               allowTypeImports: true,
-              message: "Le dashboard n'utilise ni la session ni le client du portail public.",
+              message:
+                "Le dashboard n'utilise ni la session ni le client du portail public ou de la borne.",
             },
           ],
         },

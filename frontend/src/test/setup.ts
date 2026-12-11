@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { session } from "../auth/session";
+import { kioskSession } from "../kiosk/kiosk-session";
 import { portalSession } from "../portal/portal-session";
 
 // jsdom may not implement modal dialogs.
@@ -22,4 +23,5 @@ afterEach(() => {
   cleanup();
   session.end("logout");
   portalSession.leave();
+  kioskSession.clear();
 });
