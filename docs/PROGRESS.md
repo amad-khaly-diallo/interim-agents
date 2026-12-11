@@ -76,7 +76,7 @@
 2. Suivi : empêcher les relances presque identiques (outil ou règle API « message déjà en attente »).
 3. Frontend : service Docker/Caddy (en-tête `frame-ancestors`).
 4. n8n : envoi au client uniquement sur `missions.proposal_sent` ; relances.
-5. Multi-agents, deux LLM, robot niveau 2 (ROS2), déploiement VPS (uvicorn `--proxy-headers`,
+5. Multi-agents, deux LLM, déploiement VPS (uvicorn `--proxy-headers`,
    `APP_ENV=production`, `CORS_ORIGINS` à passer dans le compose, sans `N8N_SECURE_COOKIE=false`), vidéo.
 
 ## Points en suspens

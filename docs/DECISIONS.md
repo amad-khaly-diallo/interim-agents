@@ -114,3 +114,7 @@ Pourquoi : la borne est un écran public. Jeton `X-Kiosk-Token` dédié (modèle
 ses commandes. Le texte prononcé est composé par l'API ; un agent salue par `interview_id`, jamais par un prénom (il ne
 le connaît pas : données pseudonymisées) ; texte libre (`announce`) d'un agent = validation humaine.
 Pas de rejeu `Last-Event-ID` : relecture de `GET /kiosk/commands` (source de vérité), pour ne jamais saluer deux fois.
+
+## 2026-12-11 · Robot : arrêt après la borne web (décision utilisateur)
+Objectif : un MVP le jour même. La borne `/kiosk` (niveau 1) reste ; le nœud ROS2 et la simulation MuJoCo
+(niveaux 2 et 3) sont abandonnés. `robot/` n'est plus développé.
