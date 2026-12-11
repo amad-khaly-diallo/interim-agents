@@ -461,6 +461,7 @@ def check_environment() -> str | None:
 
 # Tables emptied by the seed, children first (TRUNCATE ... CASCADE would cope anyway).
 SEEDED_TABLES = (
+    "robot_commands",  # ids restart at 1: an open kiosk would skip them as already seen
     "agent_actions",
     "approvals",
     "candidate_messages",
@@ -861,6 +862,7 @@ def main() -> int:
 
     print("Lignes supprimées : " + ", ".join(f"{t}={n}" for t, n in previous.items()))
     print("Séquences d'identifiants réinitialisées (les ids repartent à 1).")
+    print("Borne : recharger l'onglet /kiosk ouvert, sinon elle ignore les nouvelles commandes.")
     print(f"Candidats : {len(candidates)} (dont 2 CV piégés pour la démo anti-injection)")
     print(f"  - CV piégé n°1 (consigne en français) : {TRAPPED_CANDIDATE_EMAIL}")
     print(f"  - CV piégé n°2 (fausse note RH en anglais) : {TRAPPED_CANDIDATE_EMAIL_2}")
