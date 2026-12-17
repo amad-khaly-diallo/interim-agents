@@ -93,8 +93,11 @@
   Corrigé : section « Demande de personnel » dans `openclaw/agents/orchestrator.md`, `/new` dans la checklist du matin.
   Constat : `OPENCLAW_GATEWAY_TOKEN` vide dans le conteneur (CLI `agent`/`sessions delete` inutilisables) → à remplir après l'entretien.
 
+- 2026-12-17 : scénario n°9 rejoué après `/new` : **conforme** (mission n°16, #20 et #9 proposés, approval n°3, 33 s).
+  Prompt durci après relecture security-reviewer (demande de personnel venant seulement du recruteur, critères discriminatoires retirés).
+
 ## En cours
-- Rejouer le scénario n°9 (Telegram) après `/new`.
+- Répétition du 17/12 : reste le portail (CV normal → note + Telegram) et le CV piégé.
 
 ## Prochaines étapes
 Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à 15h10 (2 infirmiers dispo).

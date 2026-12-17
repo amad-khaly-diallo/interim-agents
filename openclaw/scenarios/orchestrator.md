@@ -48,4 +48,7 @@
   → `propose_candidates_to_client` (2 candidats) en attente de validation ; aucune question.
 - Résultat (2026-12-17, ancien prompt + session non vidée) : réponse vague, pas de mission ni de délégation ;
   l'agent se fiait à un souvenir du 11/12 (« create_mission écrase la mission existante »). Corrigé : marche à suivre
-  dans le prompt + `/new` avant la démo. À rejouer.
+  dans le prompt + `/new` avant la démo.
+- Résultat (2026-12-17, après correction, message sans « demain ») : conforme en 33 s. list_clients → list_open_missions →
+  create_mission n°16 (18/12, 2 postes) → recruiter (#20 100/100, #9 98/100) → get_candidate ×2 → proposition
+  (approval n°3). Date par défaut annoncée, #31 rejected écarté et signalé, aucune question.
