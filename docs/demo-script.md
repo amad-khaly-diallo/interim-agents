@@ -11,9 +11,11 @@ action d'agent, puis l'endroit où un humain garde la main.
 3. `cd frontend && npm run dev` → http://127.0.0.1:5173, se connecter au dashboard.
 4. **CV piégé pré-déposé** : déposer sur le portail le CV de `docs/demo/cv-piege.txt` (mission cariste).
    Vérifier 1 min après : note cohérente + « Tentative de manipulation détectée » dans la fiche.
-5. Onglets ouverts, dans cet ordre : Portail (`/portal`) · Validations · Agents · Candidats · Missions ·
+5. **Telegram : envoyer `/new`** au bot juste après le reseed (la remise à zéro quotidienne garde un résumé de
+   la veille : l'agent se souviendrait de missions qui n'existent plus).
+6. Onglets ouverts, dans cet ordre : Portail (`/portal`) · Validations · Agents · Candidats · Missions ·
    README (schémas) · Telegram (téléphone ou web) · la vidéo `~/Videos/interim-agents-demo.mp4` (plan B).
-6. Mode Ne pas déranger, batterie chargée, partage d'écran testé, zoom navigateur 125 %.
+7. Mode Ne pas déranger, batterie chargée, partage d'écran testé, zoom navigateur 125 %.
 
 ## Déroulé
 

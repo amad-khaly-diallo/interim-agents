@@ -88,8 +88,13 @@
   (`docs/demo/cv-normal.txt`, `docs/demo/cv-piege.txt`). Répétition Telegram par la CLI impossible
   (`openclaw agent` : jeton de gateway « secret reference unavailable », pas d'option `--token`) → répétition réelle par Telegram.
 
+- 2026-12-17 : répétition Telegram : réponse vague. Causes : (1) le reset quotidien garde un résumé (doc `/app/docs/concepts/`),
+  l'agent croyait encore des faits du 11/12 ; (2) aucune marche à suivre pour « il me faut N … » → il demandait au lieu d'agir.
+  Corrigé : section « Demande de personnel » dans `openclaw/agents/orchestrator.md`, `/new` dans la checklist du matin.
+  Constat : `OPENCLAW_GATEWAY_TOKEN` vide dans le conteneur (CLI `agent`/`sessions delete` inutilisables) → à remplir après l'entretien.
+
 ## En cours
-- Répétition générale du 17/12 (Telegram + portail) avec l'utilisateur.
+- Rejouer le scénario n°9 (Telegram) après `/new`.
 
 ## Prochaines étapes
 Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à 15h10 (2 infirmiers dispo).
