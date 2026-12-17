@@ -96,8 +96,12 @@
 - 2026-12-17 : scénario n°9 rejoué après `/new` : **conforme** (mission n°16, #20 et #9 proposés, approval n°3, 33 s).
   Prompt durci après relecture security-reviewer (demande de personnel venant seulement du recruteur, critères discriminatoires retirés).
 
+- 2026-12-17 : portail répété (CV normal 100/100, CV piégé 28/100 signalé, aucune approval). Puis checklist du matin faite
+  le soir (PC laissé allumé) : reseed à 14h40, CV piégé redéposé (candidat n°63, candidature n°27, 33/100, signalé),
+  dashboard détaché (`setsid`, log `~/interim-agents-vite.log`). Reste à l'utilisateur : `/new` sur Telegram, onglets, connexion.
+
 ## En cours
-- Répétition du 17/12 : reste le portail (CV normal → note + Telegram) et le CV piégé.
+- (rien) — démo prête.
 
 ## Prochaines étapes
 Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à 15h10 (2 infirmiers dispo).
