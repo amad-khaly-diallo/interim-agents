@@ -83,8 +83,13 @@
   disponible demain (seed aléatoire) → repli sur la mission n°12 de janvier, proposition d'1 candidat (approval n°3).
   Corrigé : le seed rend 2 infirmiers disponibles aujourd'hui. À rejouer après un reseed.
 
+- 2026-12-17 : veille de l'entretien. Pile démarrée (6 services OK, n8n 200, bot Telegram en écoute), reseed à 13h35,
+  dashboard sur http://127.0.0.1:5173. Script final minuté réécrit (`docs/demo-script.md`), CV fictifs prêts à coller
+  (`docs/demo/cv-normal.txt`, `docs/demo/cv-piege.txt`). Répétition Telegram par la CLI impossible
+  (`openclaw agent` : jeton de gateway « secret reference unavailable », pas d'option `--token`) → répétition réelle par Telegram.
+
 ## En cours
-- (rien)
+- Répétition générale du 17/12 (Telegram + portail) avec l'utilisateur.
 
 ## Prochaines étapes
 Jour J = 18/12. Borne hors démo (fonctionne : Firefox). Reseed fait le 11/12 à 15h10 (2 infirmiers dispo).
