@@ -26,9 +26,6 @@ Mise en scène animée du fonctionnement (données fictives), pas un enregistrem
 ### 3. Les garde-fous
 ![Pourquoi on peut faire confiance aux IA : validation humaine, journal, moindre privilège, anti-injection, accès à la base via l'API, vie privée](docs/media/schema-garde-fous.png)
 
-## Architecture
-Détail technique (modèle de données, outils MCP, agents) : [docs/architecture.md](docs/architecture.md).
-
 ## Prérequis
 - Docker et Docker Compose
 - Node.js 20+
@@ -42,9 +39,14 @@ Détail technique (modèle de données, outils MCP, agents) : [docs/architecture
 ```bash
 cp .env.example .env      # puis remplir les valeurs
 docker compose up -d postgres n8n
+
+# API métier
+cd backend && uv sync && uv run alembic upgrade head && uv run fastapi dev app/main.py
+# Serveur MCP (autre terminal, depuis la racine)
+cd mcp-server && uv run python -m server
+# Tableau de bord (autre terminal, depuis la racine)
+cd frontend && npm install && npm run dev
 ```
-La suite (backend, MCP, agents, dashboard) est ajoutée au fil du développement : voir
-[docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Développer avec Claude Code
 Le dossier `.claude/` contient l'environnement de développement agentique :
@@ -56,4 +58,3 @@ Le dossier `.claude/` contient l'environnement de développement agentique :
 | `.claude/hooks/` | Garde-fous (secrets, commandes dangereuses), formatage auto, état du projet au démarrage |
 | `.claude/agents/` | Sous-agents spécialisés : backend, MCP, agents IA, frontend, robot, sécurité, recherche doc |
 | `.claude/skills/` | Procédures réutilisables : `/orchestrate` (mode autonome), `/add-api-resource`, `/add-mcp-tool`, `/add-agent`, `/n8n-workflow`, `/seed-data`, `/demo-check` |
-| `docs/PROGRESS.md`, `docs/DECISIONS.md` | Mémoire du projet entre les sessions |
