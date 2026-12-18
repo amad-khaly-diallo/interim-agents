@@ -60,6 +60,6 @@ action irréversible ou publique, blocage réel. Dans ces cas seulement, tu t'ar
 À chaque arrêt :
 - **Ce qui marche maintenant** et comment le voir (commande, URL).
 - **Ce qui a été fait et pourquoi** : les choix importants expliqués simplement. L'utilisateur doit
-  pouvoir les défendre en entretien.
+  pouvoir les défendre.
 - **Ce qui reste** (prochaines étapes).
 - Le cas échéant, **la seule question** qui bloque, avec ta recommandation.

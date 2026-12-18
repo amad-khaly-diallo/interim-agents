@@ -1,6 +1,6 @@
 ---
 name: demo-check
-description: Vérifie que toute la démo fonctionne de bout en bout avant de la montrer (services, données, agents, dashboard, scénario complet, sécurité) et produit un rapport des points cassés. Utiliser avant chaque démo, après un déploiement, ou la veille de l'entretien.
+description: Vérifie que toute la démo fonctionne de bout en bout avant de la montrer (services, données, agents, dashboard, scénario complet, sécurité) et produit un rapport des points cassés. Utiliser avant chaque démo ou après un déploiement.
 ---
 
 # Vérification avant démo
