@@ -2,7 +2,7 @@
 
 Agence d'intérim pilotée par des agents IA : application métier + serveur MCP + agents OpenClaw
 multi-agents + n8n + tableau de bord web + robot d'accueil (simulé).
-Projet de démonstration pour un entretien de développeur IA (voir `docs/CONTEXT.md`).
+Projet de démonstration (voir `docs/CONTEXT.md`).
 
 ## À lire au début de chaque session
 1. `docs/PROGRESS.md` : où on en est, prochaine étape. **C'est la mémoire du projet.**
@@ -48,7 +48,7 @@ Projet de démonstration pour un entretien de développeur IA (voir `docs/CONTEX
 4. **Mettre à jour la mémoire** : `docs/PROGRESS.md` (fait / prochaine étape) et, si un choix
    d'architecture a été fait, `docs/DECISIONS.md`. Une décision = 5 lignes max.
 5. Expliquer à l'utilisateur ce qui a été fait **et pourquoi** : il doit pouvoir défendre chaque
-   ligne en entretien. Pas de magie non expliquée.
+   ligne. Pas de magie non expliquée.
 
 ## Orchestration et autonomie
 La **session principale est l'orchestrateur** : elle planifie, découpe, délègue aux sous-agents,

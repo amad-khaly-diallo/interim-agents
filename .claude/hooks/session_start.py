@@ -6,11 +6,9 @@ Whatever this script prints on stdout is added to the session context.
 import os
 import re
 import subprocess
-from datetime import date
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]
-INTERVIEW = date(2026, 12, 18)
 
 
 def git(*args: str) -> str:
@@ -27,10 +25,6 @@ def section(markdown: str, title: str) -> str:
 
 
 lines = ["# État du projet interim-agents (hook SessionStart)"]
-
-days = (INTERVIEW - date.today()).days
-if days >= 0:
-    lines.append(f"Entretien I-INTERIM le 18/12/2026 (dans {days} jour(s)).")
 
 branch = git("branch", "--show-current")
 changes = git("status", "--porcelain")
